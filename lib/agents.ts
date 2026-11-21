@@ -4,6 +4,8 @@ import path from 'node:path'
 import type { Vendor } from './types.ts'
 
 const STAGE_TIMEOUT_MS = 30 * 60 * 1000
+// An agent never inherits the MCP servers in the user's own Claude config: a writer runs with bypassPermissions.
+export const NO_MCP_SERVERS = path.join(import.meta.dirname, 'empty-mcp.json')
 
 export const OTHER_VENDOR: Record<Vendor, Vendor> = { claude: 'codex', codex: 'claude' }
 export const DEFAULT_MODEL: Record<Vendor, string> = { claude: 'opus', codex: 'gpt-6-astra' }
@@ -21,6 +23,8 @@ interface StageCall {
   canWrite?: boolean
   timeoutMs?: number
   env?: Record<string, string>
+  // The only MCP servers a Claude agent may use (it runs with --strict-mcp-config); none when not given.
+  mcpConfig?: string
 }
 
 export interface AgentCall extends Omit<StageCall, 'traceFile'> {
@@ -58,7 +62,7 @@ async function runClaude(call: StageCall): Promise<unknown> {
   const schema = fs.readFileSync(call.schemaFile, 'utf8')
   const stdout = await runProcess(
     'claude',
-    ['-p', '--model', call.model, '--output-format', 'stream-json', '--verbose', '--json-schema', schema, ...(call.canWrite ? ['--permission-mode', 'bypassPermissions'] : ['--allowedTools', 'Read,Grep,Glob'])],
+    ['-p', '--model', call.model, '--output-format', 'stream-json', '--verbose', '--json-schema', schema, '--strict-mcp-config', '--mcp-config', call.mcpConfig ?? NO_MCP_SERVERS, ...(call.canWrite ? ['--permission-mode', 'bypassPermissions'] : ['--allowedTools', 'Read,Grep,Glob'])],
     call,
   )
   const events = stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line))
