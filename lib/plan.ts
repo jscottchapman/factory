@@ -73,7 +73,9 @@ function unreadable(why: string): never {
 }
 
 export function parsePlan(text: string): PlanContent {
-  const [head, ...sections] = text.split(/^## PR (?=\d+ — )/m)
+  // A PR heading's number and title are split by an em dash, a spaced hyphen or a colon, so a plan can be typed
+  // where an em dash cannot.
+  const [head, ...sections] = text.split(/^## PR (?=\d+(?: \u2014 | - |: ))/m)
   const tableAt = head.lastIndexOf(TABLE_HEAD)
   if (!head.startsWith('# ') || tableAt < 0) {
     unreadable(`it must start with a "# " title, and have this table before the first PR section:\n${TABLE_HEAD}`)
@@ -84,7 +86,7 @@ export function parsePlan(text: string): PlanContent {
     if (row) rows.set(Number(row[1]), { dependsOn: /\d/.test(row[2]) ? row[2].split(',').map(Number) : [], hard: row[3] === 'yes' })
   }
   const prs = sections.map((section) => {
-    const heading = /^(\d+) — (.*)\n/.exec(section) ?? unreadable('a PR heading is malformed.')
+    const heading = /^(\d+)(?: \u2014 | - |: )(.*)\n/.exec(section) ?? unreadable('a PR heading is malformed.')
     const number = Number(heading[1])
     const row = rows.get(number) ?? unreadable(`PR ${number} is not in the PR table.`)
     let rest = section.slice(heading[0].length - 1)

@@ -66,6 +66,76 @@ test('a hand-written plan in the agreed layout reads as its PRs', () => {
   })
 })
 
+// The layout the design-feature skill shows, typed with no em dash anywhere.
+const HYPHENATED = `# 001-example - Implementation plan
+
+The design files beside this plan are the truth; this plan only says how to build them.
+
+Two PRs.
+
+| PR | Title | Depends on | Hard |
+|---|---|---|---|
+| 1 | feature: add the thing | - | no |
+| 2 | chore: tidy - and test - the thing | 1 | yes |
+
+## PR 1 - feature: add the thing
+
+A user can do the thing.
+
+**Changes**
+
+- Add it.
+
+**Tests**
+
+- It works.
+
+**Screenshots it must match**
+
+- \`screenshots/a--default.png\`
+
+**"Done when" items it delivers**
+
+- 1. first outcome
+
+## PR 2 - chore: tidy - and test - the thing
+
+The thing is tidy.
+
+**Changes**
+
+- Tidy it.
+
+**Tests**
+
+- It is tidy.
+
+**Screenshots it must match**
+
+- none
+
+**"Done when" items it delivers**
+
+- none
+`
+
+for (const [name, separator] of [['an em dash', ' \u2014 '], ['a spaced hyphen', ' - '], ['a colon', ': ']]) {
+  test(`a PR heading may split its number from its title with ${name}`, () => {
+    const plan = HAND_WRITTEN.replace('## PR 1 \u2014 ', `## PR 1${separator}`)
+    assert.deepEqual(parsePlan(plan), parsePlan(HAND_WRITTEN))
+    assert.equal(parsePlan(plan).prs[0].title, 'feature: do the thing')
+  })
+}
+
+test('a plan typed in the hyphenated layout the skill shows reads as its PRs', () => {
+  const plan = parsePlan(HYPHENATED)
+  assert.deepEqual(plan.prs.map((pr) => [pr.number, pr.title, pr.dependsOn, pr.hard, pr.screenshots, pr.doneWhen]), [
+    [1, 'feature: add the thing', [], false, ['a--default.png'], [1]],
+    [2, 'chore: tidy - and test - the thing', [1], true, [], []],
+  ])
+  assert.equal(plan.summary, 'Two PRs.')
+})
+
 test('checkPlan reports unassigned, doubled and unknown items', () => {
   const pr = parsePlan(HAND_WRITTEN).prs[0]
   const design = { name: 'd', dir: 'd', files: [], screenshots: ['a--default.png', 'b.png'], doneWhen: ['one'] }
@@ -78,6 +148,12 @@ test('checkPlan reports unassigned, doubled and unknown items', () => {
 test('a plan that passes review is finished and the design becomes buildable', async () => {
   const { finalize, buildable } = repoWithPlan(HAND_WRITTEN)
   assert.deepEqual(await finalize([finding('P3')]), { state: 'finished', remainingFindings: [finding('P3')] })
+  assert.equal(buildable(), true)
+})
+
+test('a plan typed with no em dash anywhere is finished, and the design becomes buildable', async () => {
+  const { finalize, buildable } = repoWithPlan(HAND_WRITTEN.replaceAll(' \u2014 ', ' - '))
+  assert.equal((await finalize()).state, 'finished')
   assert.equal(buildable(), true)
 })
 

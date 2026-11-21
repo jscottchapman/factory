@@ -81,7 +81,7 @@ Cut the work into PRs built in order. Each leaves the app building with tests pa
 The factory reads the PRs back out of this file, so keep the layout exactly:
 
 ```markdown
-# <NNN>-<name> — Implementation plan
+# <NNN>-<name> - Implementation plan
 
 The design files beside this plan are the truth; this plan only says how to build them.
 
@@ -89,10 +89,10 @@ The design files beside this plan are the truth; this plan only says how to buil
 
 | PR | Title | Depends on | Hard |
 |---|---|---|---|
-| 1 | feature: <plain English> | — | no |
+| 1 | feature: <plain English> | - | no |
 | 2 | feature: <plain English> | 1 | yes |
 
-## PR 1 — feature: <plain English>
+## PR 1 - feature: <plain English>
 
 <two or three sentences: what a user can do once this is merged>
 
@@ -113,7 +113,7 @@ The design files beside this plan are the truth; this plan only says how to buil
 - 3. <the checklist line; the number is its position in `## Done when`>
 ```
 
-Titles start with `feature:`, `bugfix:` or `chore:` and use no code names. Every screenshot and every "Done when" item belongs to exactly one PR; an empty list is `- none`. `Hard` is `yes` only for a subtle correctness or concurrency problem.
+Titles start with `feature:`, `bugfix:` or `chore:` and use no code names. A PR heading may separate its number from its title with ` - `, `: ` or an em dash; `factory finalize` rewrites the whole file in its own layout, which uses em dashes. Every screenshot and every "Done when" item belongs to exactly one PR; an empty list is `- none`. `Hard` is `yes` only for a subtle correctness or concurrency problem.
 
 ## 9. Finalize
 
