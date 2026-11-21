@@ -4,9 +4,15 @@ import type { Design } from './types.ts'
 
 const PROMPTS_DIR = path.join(import.meta.dirname, '..', 'prompts')
 
-export function renderPrompt(name: string, values: Record<string, string>): string {
+// `{{#flag}}text{{/flag}}` keeps the text only when `flags[flag]` is true. A section whose tags sit on their own
+// lines takes those lines with it, so a dropped step leaves no blank line behind.
+export function renderPrompt(name: string, values: Record<string, string>, flags: Record<string, boolean> = {}): string {
   const template = fs.readFileSync(path.join(PROMPTS_DIR, `${name}.md`), 'utf8')
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
+  const kept = template.replace(/\{\{#(\w+)\}\}(\n?)([\s\S]*?)\{\{\/\1\}\}\2/g, (_, flag: string, _newline: string, text: string) => {
+    if (!(flag in flags)) throw new Error(`Prompt ${name} needs a value for ${flag}`)
+    return flags[flag] ? text : ''
+  })
+  return kept.replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
     if (!(key in values)) throw new Error(`Prompt ${name} needs a value for ${key}`)
     return values[key]
   })

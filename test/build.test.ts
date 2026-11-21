@@ -406,6 +406,14 @@ test('once every PR is merged nothing more is run', async () => {
   assert.deepEqual([prompts.length, reviews.length, opened.length], [1, 1, 1])
 })
 
+test("a repo with evidence off is never asked for staging video evidence, by the implementer's prompt or the gate's", async () => {
+  const off = await buildPr({ settings: { evidence: false } })
+  assert.doesNotMatch(off.prompts[0] + off.reviews[0], /staging|qa\/ux/)
+  const on = await buildPr()
+  assert.match(on.prompts[0], /on staging/)
+  assert.match(on.reviews[0], /qa\/ux/)
+})
+
 test('a PR that comes through the gate clean is opened into the base branch under its plan title', async () => {
   const { report, opened } = await buildPr({ breaks: [[{ severity: 'P3', where: 'App.swift:1', problem: 'rare' }]], fix: { dispositions: [{ id: 'B1', action: 'declined', reason: 'not worth the complexity' }] } })
   assert.deepEqual('pullRequest' in report && report.pullRequest, { number: 7, url: 'https://github.com/owner/app/pull/7' })
