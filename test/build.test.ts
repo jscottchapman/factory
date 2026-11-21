@@ -7,6 +7,8 @@ import test from 'node:test'
 
 import { abandon, acquireLock, finish, LowDiskError, repoIdFromRemote, startOrResume } from '../lib/build.ts'
 import type { World } from '../lib/build.ts'
+import { DEFAULT_SETTINGS, parseRepoSettings } from '../lib/config.ts'
+import type { RepoSettings } from '../lib/config.ts'
 import { readDesign } from '../lib/design.ts'
 import { runGate } from '../lib/gate.ts'
 import { watchPr } from '../lib/review.ts'
@@ -150,7 +152,7 @@ test('the repository is identified the same way from either kind of address', ()
   assert.equal(repoIdFromRemote('https://github.com/owner/app'), 'owner/app')
 })
 
-function workshopWithGitHubResponse(response: object) {
+function workshopWithGitHubResponse(response: object, settings: RepoSettings = DEFAULT_SETTINGS) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-gh-'))
   const gh = path.join(bin, 'gh')
   fs.writeFileSync(gh, `#!/usr/bin/env node
@@ -162,7 +164,7 @@ else process.stdout.write(process.env.FACTORY_GH_RESPONSE)
   const previousResponse = process.env.FACTORY_GH_RESPONSE
   process.env.PATH = `${bin}:${previousPath}`
   process.env.FACTORY_GH_RESPONSE = JSON.stringify(response)
-  const workshop = realWorkshop('/tmp/repo', 'owner/app', '/tmp/worktrees', '/tmp/runs', 'model')
+  const workshop = realWorkshop('/tmp/repo', 'owner/app', '/tmp/worktrees', '/tmp/runs', 'model', settings)
   return {
     workshop,
     restore() {
@@ -211,6 +213,84 @@ test('owner reviews and comments keep their globally unique IDs', { concurrency:
   }
 })
 
+const DIT = { ...DEFAULT_SETTINGS, owner: 'jscottchapman', bot: { login: 'dit-factory', name: 'dit-factory', email: 'factory@example.com' } }
+
+test('the owner and the bot are the accounts the repo names', { concurrency: false }, () => {
+  const response = githubResponse({
+    reviews: { nodes: [{ id: 'r', databaseId: 1, author: { login: 'jscottchapman' }, state: 'APPROVED', body: '', commit: { oid: 'abc' } }] },
+    reviewThreads: { nodes: [{ id: 't', isResolved: false, path: 'a.ts', line: 1, comments: { nodes: [{ id: 'c', author: { login: 'dit-factory' }, body: 'done' }] } }] },
+  })
+  for (const [settings, approved, waiting] of [[DIT, true, []], [DEFAULT_SETTINGS, false, ['t']]] as const) {
+    const { workshop, restore } = workshopWithGitHubResponse(response, settings)
+    try {
+      const state = workshop.pullRequestState(8)
+      assert.deepEqual([state.approved, state.items.map((item) => item.id)], [approved, waiting])
+    } finally {
+      restore()
+    }
+  }
+})
+
+test('a repo with no review bot reads no score and ignores no check for one', { concurrency: false }, () => {
+  const response = githubResponse({
+    comments: { nodes: [{ id: 'g', databaseId: 2, author: { login: 'greptile-apps' }, body: 'Confidence Score: 2/5' }] },
+    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [{ name: 'Greptile Review', status: 'COMPLETED', conclusion: 'FAILURE' }] } } } }] },
+  })
+  for (const [settings, score, failed] of [[DEFAULT_SETTINGS, 2, []], [{ ...DEFAULT_SETTINGS, reviewBot: null }, null, ['Greptile Review']]] as const) {
+    const { workshop, restore } = workshopWithGitHubResponse(response, settings)
+    try {
+      const state = workshop.pullRequestState(8)
+      assert.deepEqual([state.greptileScore, state.failedChecks], [score, failed])
+    } finally {
+      restore()
+    }
+  }
+})
+
+test("the Playola iOS afterPush runs make with the PR number, and again only once a result changed", { concurrency: false }, () => {
+  const worktree = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-after-push-'))
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-make-'))
+  fs.writeFileSync(path.join(bin, 'make'), '#!/bin/sh\nprintf \'%s \' "$@" >> make.log\n')
+  fs.chmodSync(path.join(bin, 'make'), 0o755)
+  const settings = parseRepoSettings('{ "afterPush": { "command": "make ux-evidence-publish PR={pr}", "whenChanged": ".qa-artifacts/*/result.json" } }', worktree)
+  const { workshop, restore } = workshopWithGitHubResponse({}, settings)
+  process.env.PATH = `${bin}:${process.env.PATH}`
+  try {
+    const before = workshop.evidenceStamp(worktree)
+    fs.writeFileSync(path.join(worktree, 'unrelated.txt'), 'x')
+    assert.equal(workshop.evidenceStamp(worktree), before)
+    fs.mkdirSync(path.join(worktree, '.qa-artifacts', 'case-1'), { recursive: true })
+    fs.writeFileSync(path.join(worktree, '.qa-artifacts', 'case-1', 'result.json'), '{"passed":true}')
+    assert.notEqual(workshop.evidenceStamp(worktree), before)
+    workshop.publishEvidence(worktree, 7)
+    assert.equal(fs.readFileSync(path.join(worktree, 'make.log'), 'utf8'), 'ux-evidence-publish PR=7 ')
+  } finally {
+    restore()
+  }
+})
+
+test('an afterPush with no whenChanged runs again after every new commit, and a repo with none runs nothing', { concurrency: false }, () => {
+  const worktree = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-after-push-'))
+  const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example' }
+  const commit = () => execFileSync('git', ['-C', worktree, 'commit', '-q', '--allow-empty', '-m', 'c'], { env: gitEnv })
+  execFileSync('git', ['init', '-q', worktree])
+  commit()
+  const { workshop, restore } = workshopWithGitHubResponse({}, { ...DIT, afterPush: { command: 'echo "{pr}" >> after-push.log' } })
+  try {
+    const first = workshop.evidenceStamp(worktree)
+    commit()
+    assert.notEqual(workshop.evidenceStamp(worktree), first)
+    workshop.publishEvidence(worktree, 9)
+    assert.equal(fs.readFileSync(path.join(worktree, 'after-push.log'), 'utf8'), '9\n')
+  } finally {
+    restore()
+  }
+  const none = realWorkshop(worktree, 'owner/app', '/tmp/worktrees', '/tmp/runs', 'model', DIT)
+  assert.equal(none.evidenceStamp(worktree), '')
+  none.publishEvidence(worktree, 9)
+  assert.equal(fs.readFileSync(path.join(worktree, 'after-push.log'), 'utf8'), '9\n')
+})
+
 test('install preserves an existing factory command', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-install-'))
   const command = path.join(home, '.local', 'bin', 'factory')
@@ -232,7 +312,7 @@ test('uninstall removes the factory command linked into this repository', () => 
 
 const DONE: Implementation = { status: 'done', summary: 'built', checks: [{ command: 'make lint', passed: true }], blockers: [] }
 
-async function buildPr(options: { result?: Implementation; uncommitted?: string[]; commits?: string[]; worktree?: string; whileImplementing?: (worktree: string) => void; merge?: 'merged' | 'conflicts'; breaks?: (BreakFinding[] | 'fails')[]; excess?: ExcessFinding[][]; fix?: Partial<FixWave>; lines?: { added: number; deleted: number }; github?: Partial<PullRequestState>[]; answer?: Partial<ReviewWave>; answerAction?: 'fixed' | 'declined' | 'answered'; reRecords?: boolean } = {}) {
+async function buildPr(options: { result?: Implementation; uncommitted?: string[]; commits?: string[]; worktree?: string; whileImplementing?: (worktree: string) => void; merge?: 'merged' | 'conflicts'; breaks?: (BreakFinding[] | 'fails')[]; excess?: ExcessFinding[][]; fix?: Partial<FixWave>; lines?: { added: number; deleted: number }; github?: Partial<PullRequestState>[]; answer?: Partial<ReviewWave>; answerAction?: 'fixed' | 'declined' | 'answered'; reRecords?: boolean; settings?: Partial<RepoSettings> } = {}) {
   const { repo, world, events } = setup([['001-first', true]])
   const started = startOrResume(repo, world, 'feature/x')
   assert.equal(started.state, 'started')
@@ -251,6 +331,7 @@ async function buildPr(options: { result?: Implementation; uncommitted?: string[
   const steps: string[] = []
   let head = 'abc'
   const workshop: Workshop = {
+    settings: { ...DEFAULT_SETTINGS, ...options.settings },
     prepareWorktree: () => options.worktree ?? repo,
     mergeBase: (_worktree, base) => {
       merges.push(base)
@@ -685,6 +766,7 @@ test('a nearly full disk does not stop an approved PR from merging and answering
   const workshop = {
     pullRequestState: () => ({ state: 'open', head: 'abc', approved: true, conflicts: false, checks: 'passed', failedChecks: [], greptileScore: null, items: [{ id: 'q1', kind: 'comment', latest: 'q1', fromOwner: true, text: 'why this way?' }] }),
     acknowledge: () => {},
+    settings: DEFAULT_SETTINGS,
     merge: () => { merged = true },
     answerReview: async () => { answered = true; return { summary: '', replies: [{ id: 'R1', action: 'answered' as const, reply: 'because' }], checks: [], blockers: [] } },
     reply: () => {},
@@ -715,6 +797,27 @@ test('the build command runs the whole startup path and exits 0 when there is no
   const out = execFileSync('node', [bin, 'build', clone, '--base', 'develop'], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: home } })
   assert.match(out, /nothing to build/)
   assert.equal(fs.existsSync(path.join(home, 'worktrees', 'owner__app', 'build.pid')), false)
+})
+
+test("without --base the build goes into the baseBranch the repo's factory/config.json names", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-cli-'))
+  const origin = path.join(tmp, 'owner', 'app.git')
+  fs.mkdirSync(origin, { recursive: true })
+  execFileSync('git', ['init', '--bare', origin])
+  const clone = path.join(tmp, 'clone')
+  execFileSync('git', ['clone', origin, clone])
+  const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example' }
+  fs.mkdirSync(path.join(clone, 'factory'))
+  fs.writeFileSync(path.join(clone, 'factory', 'config.json'), '{"baseBranch": "main"}\n')
+  execFileSync('git', ['-C', clone, 'checkout', '-b', 'main'])
+  execFileSync('git', ['-C', clone, 'add', '-A'])
+  execFileSync('git', ['-C', clone, 'commit', '-m', 'init'], { env: gitEnv })
+  execFileSync('git', ['-C', clone, 'push', '-u', 'origin', 'main'])
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-home-'))
+  const bin = path.resolve(import.meta.dirname, '..', 'bin', 'factory.ts')
+  // With the old default of develop, fetching origin/develop would fail and the command would exit 1.
+  const out = execFileSync('node', [bin, 'build', clone], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: home } })
+  assert.match(out, /nothing to build/)
 })
 
 test('acquireLock writes this process as the owner when no build holds the lock', () => {

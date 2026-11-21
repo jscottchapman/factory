@@ -5,6 +5,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 
 import { DEFAULT_MODEL, NO_DELEGATION, OTHER_VENDOR, runAgent } from '../lib/agents.ts'
+import { readRepoSettings } from '../lib/config.ts'
 import { readDesign } from '../lib/design.ts'
 import { finalizePlan } from '../lib/finalize.ts'
 import { abandon, acquireLock, finish, realWorld, startOrResume } from '../lib/build.ts'
@@ -25,9 +26,10 @@ const USAGE = `Usage:
                                   start the next design on the base branch as GitHub has it (or continue the one in progress) and implement its next PR
                                   in a fresh worktree, or finish one that needs attention (three attempts at most), then put it
                                   through the review gate (Codex tries to break it and audits it for excess, the implementer
-                                  fixes, three rounds at most), then push it and open its PR as marge-watson and stay with it: fix or answer what reviewers say, merge it once
-                                  the owner approves, and go on to the next PR and then the next design (the last PR moves its design to factory/done;
-                                  --one-design stops once the current design is finished); --base is the branch its PRs go into (default develop)
+                                  fixes, three rounds at most), then push it and open its PR as the repo's bot and stay with it: fix or answer what reviewers say, merge it once
+                                  the owner approves (or stop, ready to merge, when the repo turns autoMerge off), and go on to the next PR and then
+                                  the next design (the last PR moves its design to factory/done; --one-design stops once the current design is finished);
+                                  --base is the branch its PRs go into (default: baseBranch in the repo's factory/config.json, else develop)
   factory abandon <repo-path>     give up the design in progress so the next build can start
   factory watch [--config <path>] keep a factory build running for every repo in the config (default
                                   $FACTORY_HOME/watch.json), building new designs unattended until stopped with
@@ -66,6 +68,7 @@ async function finalize(repoArg: string, numberArg: string | undefined, options:
       cwd: repo,
       runDir,
       step: 'review',
+      mcpConfig: readRepoSettings(repo).agentMcpConfig,
     }) as Promise<Review>,
   )
   return { ...report, design: design.name, reviewer, runDir }
@@ -96,7 +99,7 @@ async function main() {
       console.log(JSON.stringify(abandon(world), null, 2))
       return
     }
-    const base = values.base || world.store.claimFor(world.repoId)?.base || 'develop'
+    const base = values.base || world.store.claimFor(world.repoId)?.base || readRepoSettings(repo).baseBranch
     const buildDir = path.join(HOME, 'worktrees', world.repoId.replaceAll('/', '__'))
     const lock = path.join(buildDir, 'build.pid')
     fs.mkdirSync(buildDir, { recursive: true })
@@ -109,7 +112,8 @@ async function main() {
     acquireLock(lock, world.repoId, isAlive)
     process.on('exit', () => fs.rmSync(lock, { force: true }))
     for (;;) {
-      const report = startOrResume(baseView(repo, buildDir, base), world, base)
+      const view = baseView(repo, buildDir, base)
+      const report = startOrResume(view, world, base)
       if (report.state !== 'started' && report.state !== 'already in progress') {
         console.log(JSON.stringify(report, null, 2))
         if (report.state !== 'nothing to build') process.exitCode = 1
@@ -117,8 +121,10 @@ async function main() {
       }
       const runDir = path.join(HOME, 'runs', `${path.basename(repo)}-${report.design}-build`)
       console.error(`${report.state}: ${report.design} on ${base}. Agent traces: ${runDir}/traces`)
-      const pr = await buildDesign(report.claim.prs, report.claim, world, realWorkshop(repo, world.repoId, buildDir, runDir, values.model || DEFAULT_MODEL.claude))
+      const settings = readRepoSettings(view)
+      const pr = await buildDesign(report.claim.prs, report.claim, world, realWorkshop(repo, world.repoId, buildDir, runDir, values.model || DEFAULT_MODEL.claude, settings))
       console.log(JSON.stringify({ design: report.design, base, ...pr }, null, 2))
+      if ('review' in pr && pr.review?.state === 'ready to merge') console.error(`Ready to merge: ${pr.pullRequest?.url}. Merge it, then run factory build again to go on.`)
       if (pr.state !== 'all PRs merged') {
         process.exitCode = 2
         return

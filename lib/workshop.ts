@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { DEFAULT_MODEL, runAgent } from './agents.ts'
+import type { RepoSettings } from './config.ts'
 import { readDesign } from './design.ts'
 import { reasonsNotBuildable } from './readiness.ts'
 import type { FixWave, Implementation, PullRequest, ReviewWave } from './store.ts'
@@ -42,6 +43,8 @@ export interface PullRequestState {
 }
 
 export interface Workshop {
+  // What the target repo's factory/config.json says, read from the base branch the build uses.
+  readonly settings: RepoSettings
   prepareWorktree(base: string, branch: string): string
   mergeBase(worktree: string, base: string): 'merged' | 'conflicts'
   implement(worktree: string, prompt: string, step: string): Promise<Implementation>
@@ -55,8 +58,10 @@ export interface Workshop {
   // Moves the design to factory/done in one commit; false when it is already there.
   markDesignBuilt(worktree: string, design: string): boolean
   openPullRequest(worktree: string, branch: string, base: string, title: string, body: string): PullRequest
-  // Changes whenever evidence is recorded again.
+  // Changes whenever the repo's afterPush command should run again: when its whenChanged files change, else on
+  // every new commit.
   evidenceStamp(worktree: string): string
+  // Runs the repo's afterPush command, if it has one.
   publishEvidence(worktree: string, number: number): void
   pullRequestState(number: number): PullRequestState
   answerReview(worktree: string, prompt: string, step: string): Promise<ReviewWave>
@@ -92,24 +97,15 @@ const IMPLEMENT_TIMEOUT_MS = 4 * 60 * 60 * 1000
 const REVIEW_TIMEOUT_MS = 20 * 60 * 1000
 const schema = (name: string) => path.join(import.meta.dirname, '..', 'schemas', `${name}.json`)
 
-// The account that authors the factory's commits and opens its PRs, so the owner can review and approve them.
-const AUTHOR = { login: 'marge-watson', name: 'Marge', email: '263082108+marge-watson@users.noreply.github.com' }
-// The only account whose approval lets a PR merge.
-const OWNER = 'briankeane'
-const GREPTILE = 'greptile-apps'
 const POLL_MS = 2 * 60 * 1000
-const AUTHOR_ENV = { GIT_AUTHOR_NAME: AUTHOR.name, GIT_AUTHOR_EMAIL: AUTHOR.email, GIT_COMMITTER_NAME: AUTHOR.name, GIT_COMMITTER_EMAIL: AUTHOR.email }
 
-function authorToken(): string {
+function authorToken(login: string): string {
   try {
-    return execFileSync('gh', ['auth', 'token', '--user', AUTHOR.login], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return execFileSync('gh', ['auth', 'token', '--user', login], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   } catch {
-    throw new Error(`gh is not signed in as ${AUTHOR.login}. Run: gh auth login, sign in as ${AUTHOR.login}, then gh auth switch to go back to your own account.`)
+    throw new Error(`gh is not signed in as ${login}. Run: gh auth login, sign in as ${login}, then gh auth switch to go back to your own account.`)
   }
 }
-
-const asAuthor = (cwd: string) => ({ cwd, encoding: 'utf8' as const, env: { ...process.env, GH_TOKEN: authorToken() } })
-const gh = (...args: string[]) => execFileSync('gh', args, asAuthor(process.cwd())).trim()
 
 const STATE_QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
   state headRefOid mergeable
@@ -130,12 +126,19 @@ export function baseView(repo: string, worktreesDir: string, base: string): stri
 
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
 
-export function realWorkshop(repo: string, repoId: string, worktreesDir: string, runDir: string, model: string): Workshop {
+export function realWorkshop(repo: string, repoId: string, worktreesDir: string, runDir: string, model: string, settings: RepoSettings): Workshop {
+  const { bot, reviewBot, afterPush } = settings
+  // The name a review bot goes by in its checks and mentions: greptile-apps is @greptile.
+  const reviewBotName = reviewBot?.split(/[-[]/)[0].toLowerCase()
+  const AUTHOR_ENV = { GIT_AUTHOR_NAME: bot.name, GIT_AUTHOR_EMAIL: bot.email, GIT_COMMITTER_NAME: bot.name, GIT_COMMITTER_EMAIL: bot.email }
+  const asAuthor = (cwd: string) => ({ cwd, encoding: 'utf8' as const, env: { ...process.env, GH_TOKEN: authorToken(bot.login) } })
+  const gh = (...args: string[]) => execFileSync('gh', args, asAuthor(process.cwd())).trim()
   const writer = (schemaName: string, cwd: string, prompt: string, step: string) =>
-    runAgent({ vendor: 'claude', model, prompt, schemaFile: schema(schemaName), cwd, runDir, step, canWrite: true, timeoutMs: IMPLEMENT_TIMEOUT_MS, env: AUTHOR_ENV })
+    runAgent({ vendor: 'claude', model, prompt, schemaFile: schema(schemaName), cwd, runDir, step, canWrite: true, timeoutMs: IMPLEMENT_TIMEOUT_MS, env: AUTHOR_ENV, mcpConfig: settings.agentMcpConfig })
   const reviewer = (schemaName: string, cwd: string, prompt: string, step: string) =>
     runAgent({ vendor: 'codex', model: DEFAULT_MODEL.codex, prompt, schemaFile: schema(schemaName), cwd, runDir, step, timeoutMs: REVIEW_TIMEOUT_MS })
   return {
+    settings,
     prepareWorktree(base, branch) {
       const worktree = path.join(worktreesDir, branch.replaceAll('/', '__'))
       if (fs.existsSync(worktree)) return worktree
@@ -184,14 +187,12 @@ export function realWorkshop(repo: string, repoId: string, worktreesDir: string,
       return pullRequest
     },
     evidenceStamp(worktree) {
-      const artifacts = path.join(worktree, '.qa-artifacts')
-      if (!fs.existsSync(artifacts)) return ''
-      return fs.readdirSync(artifacts).sort().map((id) => path.join(artifacts, id, 'result.json')).filter((file) => fs.existsSync(file)).map((file) => fs.readFileSync(file, 'utf8')).join('\n')
+      if (!afterPush) return ''
+      if (!afterPush.whenChanged) return git(worktree, 'rev-parse', 'HEAD')
+      return fs.globSync(afterPush.whenChanged, { cwd: worktree }).sort().map((file) => fs.readFileSync(path.join(worktree, file), 'utf8')).join('\n')
     },
     publishEvidence(worktree, number) {
-      const makefile = path.join(worktree, 'Makefile')
-      if (!fs.existsSync(makefile) || !/^ux-evidence-publish:/m.test(fs.readFileSync(makefile, 'utf8'))) return
-      execFileSync('make', ['ux-evidence-publish', `PR=${number}`], asAuthor(worktree))
+      if (afterPush) execFileSync('sh', ['-c', afterPush.command.replaceAll('{pr}', String(number))], asAuthor(worktree))
     },
     push(worktree, branch) {
       execFileSync('git', ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', `https://github.com/${repoId}.git`, branch], asAuthor(worktree))
@@ -204,22 +205,22 @@ export function realWorkshop(repo: string, repoId: string, worktreesDir: string,
       const failedChecks = checks
         .filter((check) => ['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'ERROR', 'STARTUP_FAILURE', 'STALE'].includes(check.conclusion ?? check.state ?? ''))
         .map((check) => check.name ?? check.context ?? 'a check')
-        .filter((check) => !/greptile/i.test(check))
+        .filter((check) => !reviewBotName || !check.toLowerCase().includes(reviewBotName))
       const login = (node: { author: { login: string } | null }) => node.author?.login ?? ''
-      const verdict = pr.reviews.nodes.filter((review: any) => login(review) === OWNER && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)).at(-1)
-      const greptile = pr.comments.nodes.filter((comment: any) => login(comment) === GREPTILE).at(-1)
+      const verdict = pr.reviews.nodes.filter((review: any) => login(review) === settings.owner && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)).at(-1)
+      const greptile = reviewBot && pr.comments.nodes.filter((comment: any) => login(comment) === reviewBot).at(-1)
       const threads: ReviewItem[] = pr.reviewThreads.nodes
-        .filter((thread: any) => !thread.isResolved && login(thread.comments.nodes.at(-1)) !== AUTHOR.login)
+        .filter((thread: any) => !thread.isResolved && login(thread.comments.nodes.at(-1)) !== bot.login)
         .map((thread: any) => ({
           id: thread.id,
           kind: 'thread',
           latest: thread.comments.nodes.at(-1).id,
-          fromOwner: thread.comments.nodes.some((comment: any) => login(comment) === OWNER),
+          fromOwner: thread.comments.nodes.some((comment: any) => login(comment) === settings.owner),
           where: `${thread.path}${thread.line ? `:${thread.line}` : ''}`,
           text: thread.comments.nodes.map((comment: any) => `${login(comment)}: ${comment.body}`).join('\n\n'),
         }))
       const comments: ReviewItem[] = [...pr.comments.nodes, ...pr.reviews.nodes]
-        .filter((comment: any) => login(comment) === OWNER && comment.body.trim() !== '')
+        .filter((comment: any) => login(comment) === settings.owner && comment.body.trim() !== '')
         .map((comment: any) => ({ id: comment.id, kind: 'comment', latest: comment.id, fromOwner: true, text: comment.body }))
       return {
         state: pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : 'open',
@@ -242,7 +243,7 @@ export function realWorkshop(repo: string, repoId: string, worktreesDir: string,
       gh('api', 'graphql', '-f', 'query=mutation($thread:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$thread,body:$body}){comment{id}}}', '-f', `thread=${item.id}`, '-f', `body=${body}`)
       if (resolve) gh('api', 'graphql', '-f', 'query=mutation($thread:ID!){resolveReviewThread(input:{threadId:$thread}){thread{id}}}', '-f', `thread=${item.id}`)
     },
-    requestReview: (number) => void gh('pr', 'comment', String(number), '-R', repoId, '--body', '@greptile review this'),
+    requestReview: (number) => void gh('pr', 'comment', String(number), '-R', repoId, '--body', `@${reviewBotName} review this`),
     merge: (number, head) => void gh('pr', 'merge', String(number), '-R', repoId, '--merge', '--match-head-commit', head),
     wait: () => new Promise((resolve) => setTimeout(resolve, POLL_MS)),
   }
