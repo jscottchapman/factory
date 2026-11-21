@@ -86,7 +86,7 @@ export interface ReviewWave {
 
 // `answered` holds the owner's top-level comments already replied to; threads show that on GitHub themselves.
 export interface ReviewReport {
-  state?: 'merged' | 'closed' | 'fix failed'
+  state?: 'merged' | 'ready to merge' | 'closed' | 'fix failed'
   rounds: (ReviewWave & { head: string; forBots: boolean })[]
   answered: string[]
   problems: string[]

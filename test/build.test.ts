@@ -571,6 +571,32 @@ test('an approved PR with passing checks is merged, and the design goes on until
   assert.deepEqual(await design(), { state: 'all PRs merged' })
 })
 
+test('with autoMerge off an approved PR with passing checks is left ready to merge, and the design stops there', async () => {
+  const { report, did, events, design } = await buildPr({ settings: { autoMerge: false } })
+  assert.equal(reviewState(report), 'ready to merge')
+  assert.equal(did.merged, 0)
+  assert.equal(events().at(-1), 'pr ready to merge')
+  const stopped = await design()
+  assert.equal('review' in stopped && stopped.review?.state, 'ready to merge')
+  assert.equal(did.merged, 0)
+})
+
+test('with autoMerge off, once a person merges the PR the next build goes on', async () => {
+  const { build, design, did } = await buildPr({ settings: { autoMerge: false }, github: [{ approved: true }, { state: 'merged' }] })
+  assert.equal(reviewState(await build()), 'merged')
+  assert.deepEqual(await design(), { state: 'all PRs merged' })
+  assert.equal(did.merged, 0)
+})
+
+test("with autoMerge off the owner's open questions on an approved PR are answered once, without merging", async () => {
+  const approved = { approved: true, items: [OWNER_THREAD, OWNER_COMMENT] }
+  const { build, did, replies, reviewPrompts } = await buildPr({ settings: { autoMerge: false }, github: [approved, { approved: true, items: [OWNER_COMMENT] }], answerAction: 'answered' })
+  assert.match(reviewPrompts[0], /approved this pull request and will merge it/)
+  assert.deepEqual(replies.map((reply) => [reply.id, reply.resolved]), [['T2', false], ['comment-5', false]])
+  assert.equal(reviewState(await build()), 'ready to merge')
+  assert.deepEqual([reviewPrompts.length, did.merged, did.pushed], [1, 0, 0])
+})
+
 test('an approved PR is merged only at the head that was observed', async () => {
   const { did } = await buildPr({ github: [{ approved: true }] })
   assert.deepEqual(did.mergedHeads, ['abc'])
