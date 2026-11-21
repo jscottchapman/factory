@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { DEFAULT_MODEL, NO_DELEGATION, OTHER_VENDOR, runAgent } from '../lib/agents.ts'
 import { readRepoSettings } from '../lib/config.ts'
 import { readDesign } from '../lib/design.ts'
-import { finalizePlan } from '../lib/finalize.ts'
+import { finalizePlan, parseBlocking } from '../lib/finalize.ts'
 import { abandon, acquireLock, finish, realWorld, startOrResume } from '../lib/build.ts'
 import { buildDesign } from '../lib/implement.ts'
 import { diskStore } from '../lib/store.ts'
@@ -18,7 +18,7 @@ import { designStatuses } from '../lib/readiness.ts'
 import type { Review, Vendor } from '../lib/types.ts'
 
 const USAGE = `Usage:
-  factory finalize <repo-path> [design-number] [--author claude|codex] [--reviewer-model <id>]
+  factory finalize <repo-path> [design-number] [--author claude|codex] [--reviewer-model <id>] [--block P1|P1,P2]
                                   check ImplementationPlan.md, have the other vendor review it, and mark it finished
                                   (no number: the first design without a finished plan; --author is who wrote the plan)
   factory status <repo-path>      list factory/ready and say which have a finished plan and can be built
@@ -70,6 +70,7 @@ async function finalize(repoArg: string, numberArg: string | undefined, options:
       step: 'review',
       mcpConfig: readRepoSettings(repo).agentMcpConfig,
     }) as Promise<Review>,
+    parseBlocking(options.block),
   )
   return { ...report, design: design.name, reviewer, runDir }
 }
@@ -84,6 +85,7 @@ async function main() {
       model: { type: 'string' },
       'one-design': { type: 'boolean' },
       'reviewer-model': { type: 'string' },
+      block: { type: 'string' },
     },
   })
   const [command, ...rest] = positionals
@@ -146,7 +148,7 @@ async function main() {
     return
   }
   if (command !== 'finalize' || rest.length < 1 || rest.length > 2) throw new Error(USAGE)
-  const report = await finalize(rest[0], rest[1], { author: values.author, 'reviewer-model': values['reviewer-model'] })
+  const report = await finalize(rest[0], rest[1], { author: values.author, 'reviewer-model': values['reviewer-model'], block: values.block })
   console.log(JSON.stringify(report, null, 2))
   process.exitCode = report.state === 'finished' ? 0 : 2
 }

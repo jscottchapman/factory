@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { readDesign } from '../lib/design.ts'
-import { finalizePlan } from '../lib/finalize.ts'
+import { finalizePlan, parseBlocking } from '../lib/finalize.ts'
 import { checkPlan, parsePlan } from '../lib/plan.ts'
 import { designStatuses } from '../lib/readiness.ts'
 import type { Finding } from '../lib/types.ts'
@@ -49,12 +49,17 @@ function repoWithPlan(planText: string | null) {
   fs.writeFileSync(path.join(dir, 'Design.md'), '![a](screenshots/a--default.png)\n\n## Done when\n\n- [ ] first outcome\n')
   if (planText !== null) fs.writeFileSync(path.join(dir, 'ImplementationPlan.md'), planText)
   let reviews = 0
-  const finalize = (findings: Finding[] = [], duringReview = () => {}) =>
-    finalizePlan(repo, readDesign(repo, '001'), async () => {
-      reviews++
-      duringReview()
-      return { findings }
-    })
+  const finalize = (findings: Finding[] = [], duringReview: (() => void) | undefined = undefined, blocking?: string[]) =>
+    finalizePlan(
+      repo,
+      readDesign(repo, '001'),
+      async () => {
+        reviews++
+        duringReview?.()
+        return { findings }
+      },
+      blocking,
+    )
   return { repo, dir, finalize, reviews: () => reviews, buildable: () => designStatuses(repo)[0].buildable }
 }
 const finding = (severity: Finding['severity']): Finding => ({ severity, where: 'PR 1', problem: 'p', fix: 'f' })
@@ -212,4 +217,24 @@ test('finalizing again after a finished plan was edited reviews the edited plan'
   await finalize()
   assert.equal(reviews(), 2)
   assert.equal(buildable(), true)
+})
+
+test('finalize --block P1 finishes a plan whose only findings are P2', async () => {
+  const { finalize, buildable } = repoWithPlan(HAND_WRITTEN)
+  const report = await finalize([finding('P2')], undefined, ['P1'])
+  assert.equal(report.state, 'finished')
+  assert.equal(buildable(), true)
+})
+
+test('finalize --block P1 still stops on a P1', async () => {
+  const { finalize, buildable } = repoWithPlan(HAND_WRITTEN)
+  assert.equal((await finalize([finding('P1')], undefined, ['P1'])).state, 'review found problems')
+  assert.equal(buildable(), false)
+})
+
+test('--block accepts P1 and P1,P2 and refuses anything that drops P1', () => {
+  assert.deepEqual(parseBlocking(undefined), ['P1', 'P2'])
+  assert.deepEqual(parseBlocking('p1'), ['P1'])
+  assert.deepEqual(parseBlocking('P1, P2'), ['P1', 'P2'])
+  for (const bad of ['P2', 'P3', 'P0,P1', '', 'P1,P3']) assert.throws(() => parseBlocking(bad), /--block must be P1 or P1,P2/)
 })
