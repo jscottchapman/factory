@@ -5,6 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { readDesign } from '../lib/design.ts'
+import { designStatuses, recordApprovedPlan } from '../lib/readiness.ts'
 
 function repoWith(designText: string, screenshots = ['a--default.png']): string {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-design-'))
@@ -37,4 +38,24 @@ test('refuses a design with no Done when checklist', () => {
 
 test('refuses a number that matches no folder', () => {
   assert.throws(() => readDesign(repoWith(GOOD), '002'), /found 0/)
+})
+
+const NO_SCREEN = '# 001\n\nA nightly job, with no screen.\n\n## Done when\n\n- [ ] the job runs\n'
+
+test('a design with no screenshots is refused unless the repo turns requireScreenshots off', () => {
+  const repo = repoWith(NO_SCREEN, [])
+  assert.throws(() => readDesign(repo, '001'), /screenshots has no PNG files/)
+  fs.writeFileSync(path.join(repo, 'factory', 'config.json'), '{ "requireScreenshots": false }\n')
+  assert.deepEqual(readDesign(repo, '001').screenshots, [])
+})
+
+test('with requireScreenshots off a design with no screenshots folder can be planned and built', () => {
+  const repo = repoWith(NO_SCREEN, [])
+  fs.rmSync(path.join(repo, 'factory', 'ready', '001-example', 'screenshots'), { recursive: true })
+  fs.writeFileSync(path.join(repo, 'factory', 'config.json'), '{ "requireScreenshots": false }\n')
+  recordApprovedPlan(repo, readDesign(repo, '001'), {
+    summary: 'summary',
+    prs: [{ number: 1, title: 'feature: run the job', goal: 'goal', changes: ['c'], tests: ['t'], dependsOn: [], screenshots: [], doneWhen: [1], hard: false }],
+  })
+  assert.deepEqual(designStatuses(repo), [{ design: '001-example', buildable: true, reasons: [] }])
 })

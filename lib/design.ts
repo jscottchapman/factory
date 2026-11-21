@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { readRepoSettings } from './config.ts'
 import type { Design } from './types.ts'
 
 const OPTIONAL_FILES = ['ApiContract.md', 'ModelChanges.md']
@@ -43,7 +44,8 @@ export function readDesign(repo: string, number: string): Design {
   const screenshots = fs.existsSync(screenshotsDir)
     ? fs.readdirSync(screenshotsDir).filter((name) => name.endsWith('.png')).sort()
     : []
-  if (screenshots.length === 0) throw new Error(`${dir}/screenshots has no PNG files`)
+  // A repo whose factory/config.json turns requireScreenshots off may have designs with no screen.
+  if (screenshots.length === 0 && readRepoSettings(repo).requireScreenshots) throw new Error(`${dir}/screenshots has no PNG files`)
 
   const linked = linkedImages(designText)
   const broken = linked.filter((link) => !fs.existsSync(path.join(absolute, link)))
