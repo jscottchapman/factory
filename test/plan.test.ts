@@ -157,6 +157,15 @@ test('a plan typed with no em dash anywhere is finished, and the design becomes 
   assert.equal(buildable(), true)
 })
 
+test('a finished plan is written back with no em dash, so it can be edited where em dashes are blocked', async () => {
+  const { dir, finalize } = repoWithPlan(HAND_WRITTEN)
+  assert.equal((await finalize()).state, 'finished')
+  const written = fs.readFileSync(path.join(dir, 'ImplementationPlan.md'), 'utf8')
+  assert.equal(written.includes('\u2014'), false)
+  assert.match(written, /^## PR 1 - feature: do the thing$/m)
+  assert.match(written, /^\| 1 \| feature: do the thing \| none \| no \|$/m)
+})
+
 test('a blocking finding leaves the design not buildable', async () => {
   const { finalize, buildable } = repoWithPlan(HAND_WRITTEN)
   assert.equal((await finalize([finding('P2')])).state, 'review found problems')
