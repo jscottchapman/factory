@@ -7,9 +7,6 @@ repo ending in an `ImplementationPlan.md`. The factory then builds that plan one
 implemented by one AI agent in a fresh worktree. The other vendor's agent tries to break it and audits it for
 excess. The factory then opens the PR, answers the reviewers and merges once the owner approves.
 
-> Still being made generic: the owner, bot account, review bot and default base branch are currently built in.
-> They are moving into a settings file.
-
 ## Install
 
 Needs Node 24+, `git`, the GitHub CLI (`gh`), and both the `claude` and `codex` CLIs.
@@ -33,6 +30,41 @@ factory abandon <repo-path>    # give up the design in progress
 ```
 
 Run `factory` with no arguments for the full usage. Tests: `npm test`.
+
+## Configuring a target repo
+
+The factory reads `factory/config.json` from the base branch it builds on. Every field is optional. A repo with
+no file gets the values the factory had built in for Playola.
+
+| Field | Default | What it does |
+|---|---|---|
+| `owner` | `briankeane` | The GitHub login whose approval lets a PR merge. |
+| `bot` | `marge-watson` | `{ "login", "email" }`, and optionally `"name"`, of the account that commits, pushes and opens the PRs. `gh` must be signed in as it. It cannot be the owner, because GitHub never lets a PR's author approve it. |
+| `reviewBot` | `greptile-apps` | An outside review bot. The factory reads a Greptile-style `Confidence Score: n/5` from its latest comment and, below 4, asks it to review again after a push. Its own check never counts as failing. `null` means the repo has none. |
+| `baseBranch` | `develop` | The branch PRs go into when `factory build` is not given `--base`. |
+| `afterPush` | `null` | `{ "command", "whenChanged" }`. The command runs in the worktree once the PR is open, with `{pr}` replaced by the PR number. After a review fix is pushed, it runs again only when files matching the `whenChanged` glob changed. With no `whenChanged`, it runs after every pushed fix. |
+| `autoMerge` | `true` | With `false`, the factory never merges. It answers the owner's open questions on an approved PR with passing checks, reports it ready to merge, and `factory build` exits 2. Merge the PR yourself, then run `factory build` again. |
+| `requireScreenshots` | `true` | With `false`, a design with no screenshots is valid. |
+| `evidence` | `true` | With `false`, the prompts do not ask for a staging video or review the cases under `qa/ux/`. |
+| `agentMcpConfig` | none | An MCP config file for the `claude -p` agents, as a path from the repo root or from `~/`. Every agent runs with `--strict-mcp-config`, so with no file it reaches no MCP server. |
+
+An unknown field stops the build, so a misspelt `autoMerge` cannot leave merging on.
+
+A TypeScript monorepo where a merge to `main` deploys production:
+
+```json
+{
+  "owner": "your-login",
+  "bot": { "login": "your-factory-bot", "email": "123456789+your-factory-bot@users.noreply.github.com" },
+  "reviewBot": null,
+  "baseBranch": "main",
+  "autoMerge": false,
+  "requireScreenshots": false,
+  "evidence": false
+}
+```
+
+Under `factory watch`, exit 2 pauses the repo until the watcher restarts, so a PR left ready to merge pauses it too.
 
 ## Disk space
 
