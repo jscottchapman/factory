@@ -113,7 +113,7 @@ The design files beside this plan are the truth; this plan only says how to buil
 - 3. <the checklist line; the number is its position in `## Done when`>
 ```
 
-Titles start with `feature:`, `bugfix:` or `chore:` and use no code names. A PR heading may separate its number from its title with ` - `, `: ` or an em dash; `factory finalize` rewrites the whole file in its own layout, which uses em dashes. Every screenshot and every "Done when" item belongs to exactly one PR; an empty list is `- none`. `Hard` is `yes` only for a subtle correctness or concurrency problem.
+Titles start with `feature:`, `bugfix:` or `chore:` and use no code names. A PR heading may separate its number from its title with ` - `, `: ` or an em dash; `factory finalize` rewrites the whole file in its own layout, which uses ` - `. Every screenshot and every "Done when" item belongs to exactly one PR; an empty list is `- none`. `Hard` is `yes` only for a subtle correctness or concurrency problem.
 
 ## 9. Finalize
 
