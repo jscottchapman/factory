@@ -42,6 +42,7 @@ test('every field of a full config is read, with the agent MCP file found from t
     autoMerge: false,
     requireScreenshots: false,
     evidence: false,
+    ignoreChecks: ['Vercel'],
     agentMcpConfig: 'factory/agents-mcp.json',
   }))
   fs.writeFileSync(path.join(repo, 'factory', 'agents-mcp.json'), '{"mcpServers":{}}')
@@ -54,6 +55,7 @@ test('every field of a full config is read, with the agent MCP file found from t
     autoMerge: false,
     requireScreenshots: false,
     evidence: false,
+    ignoreChecks: ['Vercel'],
     agentMcpConfig: path.join(repo, 'factory', 'agents-mcp.json'),
   })
 })
@@ -77,6 +79,8 @@ test('a misspelt or mistyped field is refused, so merging is never left on by mi
   refuses('{"bot": {"login": "a", "email": "b", "token": "c"}}', /unknown field "bot\.token"/)
   refuses('{"afterPush": "make publish"}', /afterPush must be null or an object/)
   refuses('{"reviewBot": ""}', /reviewBot must be a non-empty string/)
+  refuses('{"ignoreChecks": "Vercel"}', /ignoreChecks must be a list of check names, not "Vercel"/)
+  refuses('{"ignoreChecks": ["Vercel", ""]}', /ignoreChecks\[1\] must be a non-empty string/)
   refuses('["owner"]', /must be a JSON object/)
   refuses('{"owner": ', /is not valid JSON/)
 })

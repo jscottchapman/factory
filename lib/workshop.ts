@@ -200,7 +200,8 @@ export function realWorkshop(repo: string, repoId: string, worktreesDir: string,
     pullRequestState(number) {
       const [owner, name] = repoId.split('/')
       const pr = JSON.parse(gh('api', 'graphql', '-f', `query=${STATE_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${number}`)).data.repository.pullRequest
-      const checks: { name?: string; context?: string; status?: string; conclusion?: string; state?: string }[] = pr.commits.nodes[0].commit.statusCheckRollup?.contexts.nodes ?? []
+      const checks: { name?: string; context?: string; status?: string; conclusion?: string; state?: string }[] = (pr.commits.nodes[0].commit.statusCheckRollup?.contexts.nodes ?? [])
+        .filter((check: { name?: string; context?: string }) => !settings.ignoreChecks.includes(check.name ?? check.context ?? ''))
       const pending = checks.some((check) => (check.status ?? 'COMPLETED') !== 'COMPLETED' || ['PENDING', 'EXPECTED'].includes(check.state ?? ''))
       const failedChecks = checks
         .filter((check) => ['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'ERROR', 'STARTUP_FAILURE', 'STALE'].includes(check.conclusion ?? check.state ?? ''))

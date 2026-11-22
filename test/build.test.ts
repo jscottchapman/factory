@@ -247,6 +247,36 @@ test('a repo with no review bot reads no score and ignores no check for one', { 
   }
 })
 
+test('a check the repo ignores neither fails nor holds the pull request, and every other check still counts', { concurrency: false }, () => {
+  const response = (others: object[]) => githubResponse({
+    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [
+      { context: 'Vercel', state: 'FAILURE' },
+      { context: 'Vercel', state: 'PENDING' },
+      ...others,
+    ] } } } }] },
+  })
+  const settings = { ...DIT, ignoreChecks: ['Vercel'] }
+  for (const [others, checks, failed] of [
+    [[{ name: 'check', status: 'COMPLETED', conclusion: 'SUCCESS' }], 'passed', []],
+    [[{ name: 'check', status: 'IN_PROGRESS' }], 'pending', []],
+    [[{ name: 'check', status: 'COMPLETED', conclusion: 'FAILURE' }, { name: 'Vercel Preview Comments', status: 'COMPLETED', conclusion: 'FAILURE' }], 'failed', ['check', 'Vercel Preview Comments']],
+  ] as const) {
+    const { workshop, restore } = workshopWithGitHubResponse(response([...others]), settings)
+    try {
+      const state = workshop.pullRequestState(8)
+      assert.deepEqual([state.checks, state.failedChecks], [checks, failed])
+    } finally {
+      restore()
+    }
+  }
+  const { workshop, restore } = workshopWithGitHubResponse(response([]), DIT)
+  try {
+    assert.deepEqual(workshop.pullRequestState(8).checks, 'pending')
+  } finally {
+    restore()
+  }
+})
+
 test("the Playola iOS afterPush runs make with the PR number, and again only once a result changed", { concurrency: false }, () => {
   const worktree = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-after-push-'))
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-make-'))

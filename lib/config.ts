@@ -24,6 +24,10 @@ export interface RepoSettings {
   requireScreenshots: boolean
   // false: the prompts neither ask for staging video evidence nor review the cases under qa/ux/.
   evidence: boolean
+  // Checks the factory never counts, by their exact name on the PR, for a check the bot's commits can never pass:
+  // Vercel refuses to deploy a commit whose author is not on the Vercel team, so its check stays red on every
+  // factory PR until the bot joins that team.
+  ignoreChecks: string[]
   // The MCP servers a `claude -p` agent may use. None by default, so an unattended agent never reaches the
   // servers in the owner's own Claude config.
   agentMcpConfig: string
@@ -40,6 +44,7 @@ export const DEFAULT_SETTINGS: RepoSettings = {
   autoMerge: true,
   requireScreenshots: true,
   evidence: true,
+  ignoreChecks: [],
   agentMcpConfig: NO_MCP_SERVERS,
 }
 
@@ -86,6 +91,10 @@ export function parseRepoSettings(text: string, repo: string): RepoSettings {
     settings.afterPush = { command: string('afterPush.command', hook.command), ...('whenChanged' in hook && { whenChanged: string('afterPush.whenChanged', hook.whenChanged) }) }
   }
   for (const key of ['autoMerge', 'requireScreenshots', 'evidence'] as const) if (key in config) settings[key] = flag(key, config[key])
+  if ('ignoreChecks' in config) {
+    const names = Array.isArray(config.ignoreChecks) ? config.ignoreChecks : fail(`ignoreChecks must be a list of check names, not ${JSON.stringify(config.ignoreChecks)}.`)
+    settings.ignoreChecks = names.map((name, index) => string(`ignoreChecks[${index}]`, name))
+  }
   if ('agentMcpConfig' in config) {
     const file = string('agentMcpConfig', config.agentMcpConfig)
     settings.agentMcpConfig = file.startsWith('~/') ? path.join(os.homedir(), file.slice(2)) : path.resolve(repo, file)
