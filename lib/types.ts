@@ -1,5 +1,11 @@
 export type Vendor = 'claude' | 'codex'
 
+// Which vendor and model an agent runs as.
+export interface AgentChoice {
+  vendor: Vendor
+  model: string
+}
+
 export interface Design {
   name: string
   dir: string

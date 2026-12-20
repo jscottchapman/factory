@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { DEFAULT_MODEL, runAgent } from './agents.ts'
+import { DEFAULT_MODEL, OTHER_VENDOR, runAgent } from './agents.ts'
 import type { RepoSettings } from './config.ts'
 import { readDesign } from './design.ts'
 import { reasonsNotBuildable } from './readiness.ts'
 import type { FixWave, Implementation, PullRequest, ReviewWave } from './store.ts'
+import type { AgentChoice, Vendor } from './types.ts'
 
 export interface BreakFinding {
   severity: 'P0' | 'P1' | 'P2' | 'P3'
@@ -45,6 +46,8 @@ export interface PullRequestState {
 export interface Workshop {
   // What the target repo's factory/config.json says, read from the base branch the build uses.
   readonly settings: RepoSettings
+  // The vendor whose agents review the code: always the other vendor than the one writing it.
+  readonly reviewerVendor: Vendor
   prepareWorktree(base: string, branch: string): string
   mergeBase(worktree: string, base: string): 'merged' | 'conflicts'
   implement(worktree: string, prompt: string, step: string): Promise<Implementation>
@@ -151,19 +154,21 @@ export function baseView(repo: string, worktreesDir: string, base: string): stri
 
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
 
-export function realWorkshop(repo: string, repoId: string, worktreesDir: string, runDir: string, model: string, settings: RepoSettings): Workshop {
+export function realWorkshop(repo: string, repoId: string, worktreesDir: string, runDir: string, writerChoice: AgentChoice, settings: RepoSettings): Workshop {
   const { bot, reviewBot, afterPush } = settings
+  const reviewerVendor = OTHER_VENDOR[writerChoice.vendor]
   // The name a review bot goes by in its checks and mentions: greptile-apps is @greptile.
   const reviewBotName = reviewBot?.split(/[-[]/)[0].toLowerCase()
   const AUTHOR_ENV = { GIT_AUTHOR_NAME: bot.name, GIT_AUTHOR_EMAIL: bot.email, GIT_COMMITTER_NAME: bot.name, GIT_COMMITTER_EMAIL: bot.email }
   const asAuthor = (cwd: string) => ({ cwd, encoding: 'utf8' as const, env: { ...process.env, GH_TOKEN: authorToken(bot.login) } })
   const gh = (...args: string[]) => execFileSync('gh', args, asAuthor(process.cwd())).trim()
   const writer = (schemaName: string, cwd: string, prompt: string, step: string) =>
-    runAgent({ vendor: 'claude', model, prompt, schemaFile: schema(schemaName), cwd, runDir, step, canWrite: true, timeoutMs: IMPLEMENT_TIMEOUT_MS, env: AUTHOR_ENV, mcpConfig: settings.agentMcpConfig })
+    runAgent({ ...writerChoice, prompt, schemaFile: schema(schemaName), cwd, runDir, step, canWrite: true, timeoutMs: IMPLEMENT_TIMEOUT_MS, env: AUTHOR_ENV, mcpConfig: settings.agentMcpConfig })
   const reviewer = (schemaName: string, cwd: string, prompt: string, step: string) =>
-    runAgent({ vendor: 'codex', model: DEFAULT_MODEL.codex, prompt, schemaFile: schema(schemaName), cwd, runDir, step, timeoutMs: REVIEW_TIMEOUT_MS })
+    runAgent({ vendor: reviewerVendor, model: DEFAULT_MODEL[reviewerVendor], prompt, schemaFile: schema(schemaName), cwd, runDir, step, timeoutMs: REVIEW_TIMEOUT_MS })
   return {
     settings,
+    reviewerVendor,
     prepareWorktree(base, branch) {
       const worktree = path.join(worktreesDir, branch.replaceAll('/', '__'))
       if (fs.existsSync(worktree)) return worktree

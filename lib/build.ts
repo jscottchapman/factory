@@ -3,10 +3,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 
+import { DEFAULT_WRITER } from './agents.ts'
 import { readDesign } from './design.ts'
 import { designStatuses, readApprovedPlan } from './readiness.ts'
 import type { Claim, Store } from './store.ts'
-import type { PlannedPr } from './types.ts'
+import type { AgentChoice, PlannedPr } from './types.ts'
 
 export interface World {
   store: Store
@@ -66,7 +67,8 @@ export type BuildReport =
 
 export const branchPrefix = (design: string) => `factory/${design}/`
 
-export function startOrResume(repo: string, world: World, base: string): BuildReport {
+// writer is saved with a design the build starts; a design already in progress keeps the writer it was started with.
+export function startOrResume(repo: string, world: World, base: string, writer: AgentChoice = DEFAULT_WRITER): BuildReport {
   const prsOf = (design: string) => readApprovedPlan(repo, readDesign(repo, design.slice(0, 3))).prs
   const existing = world.store.claimFor(world.repoId)
   if (existing && existing.base !== base) {
@@ -91,7 +93,7 @@ export function startOrResume(repo: string, world: World, base: string): BuildRe
   }
 
   ensureDiskSpace(world, next.design)
-  const claim: Claim = { repo: world.repoId, design: next.design, base, startedAt: world.now(), prs: prsOf(next.design) }
+  const claim: Claim = { repo: world.repoId, design: next.design, base, startedAt: world.now(), prs: prsOf(next.design), writer }
   world.store.claim(claim)
   world.store.record({ at: claim.startedAt, repo: claim.repo, design: claim.design, type: 'design claimed' })
   return { state: 'started', design: next.design, claim }

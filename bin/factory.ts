@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { DEFAULT_MODEL, NO_DELEGATION, OTHER_VENDOR, runAgent } from '../lib/agents.ts'
+import { chooseWriter, DEFAULT_MODEL, NO_DELEGATION, OTHER_VENDOR, runAgent } from '../lib/agents.ts'
 import { readRepoSettings } from '../lib/config.ts'
 import { readDesign } from '../lib/design.ts'
 import { finalizePlan, parseBlocking } from '../lib/finalize.ts'
@@ -23,14 +23,16 @@ const USAGE = `Usage:
                                   check ImplementationPlan.md, have the other vendor review it, and mark it finished
                                   (no number: the first design without a finished plan; --author is who wrote the plan)
   factory status <repo-path>      list factory/ready and say which have a finished plan and can be built
-  factory build <repo-path> [--base <branch>] [--model <id>] [--one-design]
+  factory build <repo-path> [--base <branch>] [--writer claude|codex] [--model <id>] [--one-design]
                                   start the next design on the base branch as GitHub has it (or continue the one in progress) and implement its next PR
                                   in a fresh worktree, or finish one that needs attention (three attempts at most), then put it
                                   through the review gate (Codex tries to break it and audits it for excess, the implementer
                                   fixes, three rounds at most), then push it and open its PR as the repo's bot and stay with it: fix or answer what reviewers say, merge it once
                                   the owner approves (or stop, ready to merge, when the repo turns autoMerge off), and go on to the next PR and then
                                   the next design (the last PR moves its design to factory/done; --one-design stops once the current design is finished);
-                                  --base is the branch its PRs go into (default: baseBranch in the repo's factory/config.json, else develop)
+                                  --base is the branch its PRs go into (default: baseBranch in the repo's factory/config.json, else develop);
+                                  --writer is who writes the code (default claude; the other vendor reviews it), and --model its model
+                                  (default opus for claude, gpt-6.3-astra for codex); a design keeps the writer it was started with
   factory abandon <repo-path>     give up the design in progress so the next build can start
   factory watch [--config <path>] keep a factory build running for every repo in the config (default
                                   $FACTORY_HOME/watch.json), building new designs unattended until stopped with
@@ -87,6 +89,7 @@ async function main() {
       base: { type: 'string' },
       config: { type: 'string' },
       model: { type: 'string' },
+      writer: { type: 'string' },
       'one-design': { type: 'boolean' },
       'reviewer-model': { type: 'string' },
       block: { type: 'string' },
@@ -121,7 +124,7 @@ async function main() {
     process.on('exit', () => fs.rmSync(lock, { force: true }))
     for (;;) {
       const view = baseView(repo, buildDir, base)
-      const report = startOrResume(view, world, base)
+      const report = startOrResume(view, world, base, chooseWriter(values.writer, values.model))
       if (report.state !== 'started' && report.state !== 'already in progress') {
         console.log(JSON.stringify(report, null, 2))
         if (report.state !== 'nothing to build') process.exitCode = 1
@@ -130,7 +133,9 @@ async function main() {
       const runDir = path.join(HOME, 'runs', `${path.basename(repo)}-${report.design}-build`)
       console.error(`${report.state}: ${report.design} on ${base}. Agent traces: ${runDir}/traces`)
       const settings = readRepoSettings(view)
-      const pr = await buildDesign(report.claim.prs, report.claim, world, realWorkshop(repo, world.repoId, buildDir, runDir, values.model || DEFAULT_MODEL.claude, settings))
+      const writer = chooseWriter(values.writer, values.model, report.claim.writer)
+      console.error(`Writer: ${writer.vendor} (${writer.model}); reviewer: ${OTHER_VENDOR[writer.vendor]}.`)
+      const pr = await buildDesign(report.claim.prs, report.claim, world, realWorkshop(repo, world.repoId, buildDir, runDir, writer, settings))
       console.log(JSON.stringify({ design: report.design, base, ...pr }, null, 2))
       if ('review' in pr && pr.review?.state === 'ready to merge') console.error(`Ready to merge: ${pr.pullRequest?.url}. Merge it, then run factory build again to go on.`)
       if (pr.state !== 'all PRs merged') {

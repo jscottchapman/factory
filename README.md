@@ -31,6 +31,12 @@ factory abandon <repo-path>    # give up the design in progress
 
 Run `factory` with no arguments for the full usage. Tests: `npm test`.
 
+Claude writes the code and Codex reviews it, unless `factory build` is given `--writer codex`: then Codex writes
+and Claude reviews. `--model` names the writer's model; the defaults are `opus` for Claude and `gpt-6.3-astra`
+for Codex. A design keeps the writer it was started with when its build runs again, so give `--writer` when the
+design starts. Codex agents run with `--ignore-user-config` and ChatGPT apps turned off, so, like Claude agents,
+they never reach the MCP servers in your own config.
+
 ## Configuring a target repo
 
 The factory reads `factory/config.json` from the base branch it builds on. Every field is optional. A repo with

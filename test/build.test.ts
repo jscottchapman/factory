@@ -71,6 +71,15 @@ test('starts the lowest-numbered design and lists its PRs', () => {
   assert.deepEqual(events(), ['design claimed'])
 })
 
+test('a design keeps the writer it was started with when the build runs again', () => {
+  const { repo, world } = setup([['001-first', true]])
+  const codex = { vendor: 'codex' as const, model: 'gpt-6.3-astra' }
+  const started = startOrResume(repo, world, 'develop', codex)
+  assert.deepEqual(started.state === 'started' && started.claim.writer, codex)
+  const again = startOrResume(repo, world, 'develop')
+  assert.deepEqual(again.state === 'already in progress' && again.claim.writer, codex)
+})
+
 test('running it again reports the same design instead of starting another', () => {
   const { repo, world, events } = setup([['001-first', true], ['002-second', true]])
   startOrResume(repo, world, 'develop')
@@ -164,7 +173,7 @@ else process.stdout.write(process.env.FACTORY_GH_RESPONSE)
   const previousResponse = process.env.FACTORY_GH_RESPONSE
   process.env.PATH = `${bin}:${previousPath}`
   process.env.FACTORY_GH_RESPONSE = JSON.stringify(response)
-  const workshop = realWorkshop('/tmp/repo', 'owner/app', '/tmp/worktrees', '/tmp/runs', 'model', settings)
+  const workshop = realWorkshop('/tmp/repo', 'owner/app', '/tmp/worktrees', '/tmp/runs', { vendor: 'claude', model: 'model' }, settings)
   return {
     workshop,
     restore() {
@@ -315,7 +324,7 @@ test('an afterPush with no whenChanged runs again after every new commit, and a 
   } finally {
     restore()
   }
-  const none = realWorkshop(worktree, 'owner/app', '/tmp/worktrees', '/tmp/runs', 'model', DIT)
+  const none = realWorkshop(worktree, 'owner/app', '/tmp/worktrees', '/tmp/runs', { vendor: 'claude', model: 'model' }, DIT)
   assert.equal(none.evidenceStamp(worktree), '')
   none.publishEvidence(worktree, 9)
   assert.equal(fs.readFileSync(path.join(worktree, 'after-push.log'), 'utf8'), '9\n')
@@ -362,6 +371,7 @@ async function buildPr(options: { result?: Implementation; uncommitted?: string[
   let head = 'abc'
   const workshop: Workshop = {
     settings: { ...DEFAULT_SETTINGS, ...options.settings },
+    reviewerVendor: 'codex',
     prepareWorktree: () => options.worktree ?? repo,
     mergeBase: (_worktree, base) => {
       merges.push(base)
