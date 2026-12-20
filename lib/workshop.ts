@@ -99,6 +99,31 @@ const schema = (name: string) => path.join(import.meta.dirname, '..', 'schemas',
 
 const POLL_MS = 2 * 60 * 1000
 
+// What git prints when it could not reach GitHub at all, as opposed to GitHub refusing the push.
+const UNREACHABLE = /Could not resolve host|Failed to connect to|Couldn't connect to server|Connection timed out|Connection refused|Connection reset|Operation timed out|Network is unreachable|SSL_ERROR|SSL_connect|unexpected disconnect|early EOF|RPC failed|remote end hung up|returned error: 5\d\d/i
+
+// The waits between tries when GitHub cannot be reached: about 15 minutes in all before the build gives up.
+export const PUSH_RETRY_DELAYS_MS = [30, 60, 120, 240, 480].map((seconds) => seconds * 1000)
+
+const sleepSync = (ms: number) => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+// Runs attempt, and runs it again after each delay for as long as it fails because GitHub could not be reached.
+// Any other failure, such as a rejected push, is thrown at once.
+export function retryWhileUnreachable<T>(attempt: () => T, delays: number[], sleep: (ms: number) => void = sleepSync, warn: (message: string) => void = console.error): T {
+  for (let tries = 0; ; tries++) {
+    try {
+      return attempt()
+    } catch (error) {
+      const text = `${(error as { stderr?: unknown }).stderr ?? ''}\n${(error as Error).message}`
+      if (tries >= delays.length || !UNREACHABLE.test(text)) throw error
+      warn(`factory: GitHub could not be reached, so the push will be tried again in ${delays[tries] / 1000} seconds.`)
+      sleep(delays[tries])
+    }
+  }
+}
+
 function authorToken(login: string): string {
   try {
     return execFileSync('gh', ['auth', 'token', '--user', login], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
@@ -195,7 +220,10 @@ export function realWorkshop(repo: string, repoId: string, worktreesDir: string,
       if (afterPush) execFileSync('sh', ['-c', afterPush.command.replaceAll('{pr}', String(number))], asAuthor(worktree))
     },
     push(worktree, branch) {
-      execFileSync('git', ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', `https://github.com/${repoId}.git`, branch], asAuthor(worktree))
+      retryWhileUnreachable(
+        () => execFileSync('git', ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', `https://github.com/${repoId}.git`, branch], asAuthor(worktree)),
+        PUSH_RETRY_DELAYS_MS,
+      )
     },
     pullRequestState(number) {
       const [owner, name] = repoId.split('/')

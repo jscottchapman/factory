@@ -61,6 +61,7 @@ Check every screen against the code, and write down what you checked:
 4. **One source of truth** for every changeable value; nothing copied.
 5. **Fewest fields**, and what will hurt when the model is extended.
 6. **Copy and density** at the sizes from step 2.
+7. **Model output:** wherever an AI model writes text that the code then fills in, changes or checks, write a rule into `## Decisions` for each value the code fills in. Say what the code does when the model leaves the value out, when the model puts it where the design forbids, and when the value is empty but the words around its place still refer to it. The factory builds what the design says, and its own review checks the code against the design, so a case the design leaves out ships.
 
 Fix what the code or the conventions already answer. Everything else is the owner's: ask one at a time with option A, option B, your recommendation and the cost of being wrong — never "what do you think?". A choice is the owner's whenever it changes what a user can see, delete, recover or publish, implies a migration, or changes which repos are involved.
 

@@ -10,6 +10,7 @@ import { readDesign } from '../lib/design.ts'
 import { finalizePlan, parseBlocking } from '../lib/finalize.ts'
 import { abandon, acquireLock, finish, realWorld, startOrResume } from '../lib/build.ts'
 import { buildDesign } from '../lib/implement.ts'
+import { commandSender, notifyingStore } from '../lib/notify.ts'
 import { diskStore } from '../lib/store.ts'
 import { loadWatchConfig, realIsGitClone, realWatchEffects, watch } from '../lib/watch.ts'
 import { baseView, realWorkshop } from '../lib/workshop.ts'
@@ -39,6 +40,9 @@ const USAGE = `Usage:
 
 const HOME = process.env.FACTORY_HOME || path.join(os.homedir(), '.factory')
 const SCHEMAS_DIR = path.join(import.meta.dirname, '..', 'schemas')
+
+// Tells the owner, through FACTORY_NOTIFY_COMMAND, that a build stopped on an error. Set once a build starts.
+let notifyBuildError: ((message: string) => void) | null = null
 
 function isAlive(pid: number): boolean {
   try {
@@ -96,7 +100,9 @@ async function main() {
   }
   if ((command === 'build' || command === 'abandon') && rest.length === 1) {
     const repo = path.resolve(rest[0])
-    const world = realWorld(repo, diskStore(HOME), HOME)
+    const send = commandSender(process.env.FACTORY_NOTIFY_COMMAND)
+    const world = realWorld(repo, send ? notifyingStore(diskStore(HOME), send) : diskStore(HOME), HOME)
+    if (send && command === 'build') notifyBuildError = (message) => send(`${world.repoId}: factory build stopped with an error: ${message}`)
     if (command === 'abandon') {
       console.log(JSON.stringify(abandon(world), null, 2))
       return
@@ -155,5 +161,6 @@ async function main() {
 
 main().catch((error) => {
   console.error(error.message)
+  notifyBuildError?.(error.message)
   process.exitCode = 1
 })

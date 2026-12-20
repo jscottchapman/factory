@@ -79,3 +79,13 @@ bytes), e.g. `FACTORY_MIN_FREE_GB=40 factory build <repo-path>`.
 
 Under `factory watch`, a non-zero exit pauses that repo until the watcher restarts, so a low-disk refusal
 pauses the repo: free up space, then restart the watcher.
+
+A build that waits on the owner gives no other sign: it keeps polling and does not exit. To be told, set
+`FACTORY_NOTIFY_COMMAND` to a shell command that sends its standard input somewhere you will see it, e.g.
+`FACTORY_NOTIFY_COMMAND=~/.local/bin/notify-telegram factory build <repo-path>`. The build runs it with one
+message, with the pull request's link, when a pull request starts waiting for the owner's review, is approved and
+ready to merge, needs attention or is closed; when a design is finished, abandoned or refused for space; and when
+the build stops on an error. A failed send is printed and never stops the build.
+
+A push that fails because GitHub cannot be reached is tried again after 30 seconds, then 1, 2, 4 and 8 minutes,
+before the build gives up. A push GitHub refuses is not tried again.
