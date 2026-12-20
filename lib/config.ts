@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { NO_MCP_SERVERS } from './agents.ts'
+import type { Vendor } from './types.ts'
 
 // How the factory works on one target repo, from that repo's factory/config.json. Every field is optional; the
 // defaults are the values the factory had built in before the file existed, so a Playola repo needs none of them.
@@ -28,6 +29,8 @@ export interface RepoSettings {
   // Vercel refuses to deploy a commit whose author is not on the Vercel team, so its check stays red on every
   // factory PR until the bot joins that team.
   ignoreChecks: string[]
+  // Who writes the code when `factory build` is not given --writer. The other vendor reviews it.
+  writer: Vendor
   // The MCP servers a `claude -p` agent may use. None by default, so an unattended agent never reaches the
   // servers in the owner's own Claude config.
   agentMcpConfig: string
@@ -45,6 +48,7 @@ export const DEFAULT_SETTINGS: RepoSettings = {
   requireScreenshots: true,
   evidence: true,
   ignoreChecks: [],
+  writer: 'claude',
   agentMcpConfig: NO_MCP_SERVERS,
 }
 
@@ -95,6 +99,7 @@ export function parseRepoSettings(text: string, repo: string): RepoSettings {
     const names = Array.isArray(config.ignoreChecks) ? config.ignoreChecks : fail(`ignoreChecks must be a list of check names, not ${JSON.stringify(config.ignoreChecks)}.`)
     settings.ignoreChecks = names.map((name, index) => string(`ignoreChecks[${index}]`, name))
   }
+  if ('writer' in config) settings.writer = config.writer === 'claude' || config.writer === 'codex' ? config.writer : fail(`writer must be "claude" or "codex", not ${JSON.stringify(config.writer)}.`)
   if ('agentMcpConfig' in config) {
     const file = string('agentMcpConfig', config.agentMcpConfig)
     settings.agentMcpConfig = file.startsWith('~/') ? path.join(os.homedir(), file.slice(2)) : path.resolve(repo, file)

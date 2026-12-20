@@ -31,7 +31,8 @@ const USAGE = `Usage:
                                   the owner approves (or stop, ready to merge, when the repo turns autoMerge off), and go on to the next PR and then
                                   the next design (the last PR moves its design to factory/done; --one-design stops once the current design is finished);
                                   --base is the branch its PRs go into (default: baseBranch in the repo's factory/config.json, else develop);
-                                  --writer is who writes the code (default claude; the other vendor reviews it), and --model its model
+                                  --writer is who writes the code (default: writer in the repo's factory/config.json, else claude; the
+                                  other vendor reviews it), and --model its model
                                   (default opus for claude, gpt-6.3-astra for codex); a design keeps the writer it was started with
   factory abandon <repo-path>     give up the design in progress so the next build can start
   factory watch [--config <path>] keep a factory build running for every repo in the config (default
@@ -124,7 +125,9 @@ async function main() {
     process.on('exit', () => fs.rmSync(lock, { force: true }))
     for (;;) {
       const view = baseView(repo, buildDir, base)
-      const report = startOrResume(view, world, base, chooseWriter(values.writer, values.model))
+      // --writer wins, then the writer a design in progress was started with, then the repo's own setting.
+      const repoWriter = chooseWriter(readRepoSettings(view).writer, undefined)
+      const report = startOrResume(view, world, base, chooseWriter(values.writer ?? repoWriter.vendor, values.model))
       if (report.state !== 'started' && report.state !== 'already in progress') {
         console.log(JSON.stringify(report, null, 2))
         if (report.state !== 'nothing to build') process.exitCode = 1
@@ -133,7 +136,7 @@ async function main() {
       const runDir = path.join(HOME, 'runs', `${path.basename(repo)}-${report.design}-build`)
       console.error(`${report.state}: ${report.design} on ${base}. Agent traces: ${runDir}/traces`)
       const settings = readRepoSettings(view)
-      const writer = chooseWriter(values.writer, values.model, report.claim.writer)
+      const writer = chooseWriter(values.writer, values.model, report.claim.writer ?? repoWriter)
       console.error(`Writer: ${writer.vendor} (${writer.model}); reviewer: ${OTHER_VENDOR[writer.vendor]}.`)
       const pr = await buildDesign(report.claim.prs, report.claim, world, realWorkshop(repo, world.repoId, buildDir, runDir, writer, settings))
       console.log(JSON.stringify({ design: report.design, base, ...pr }, null, 2))
