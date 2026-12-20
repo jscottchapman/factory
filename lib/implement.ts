@@ -87,7 +87,7 @@ export async function buildNextPr(prs: PlannedPr[], claim: Claim, world: World, 
         last_summary: previous.implementation.summary,
         problems: previous.problems.map((problem) => `- ${problem}`).join('\n'),
       })
-    : renderPrompt('implement', values)
+    : renderPrompt('implement', values, { evidence: workshop.settings.evidence })
   const implementation = await workshop.implement(worktree, prompt, `implement-pr-${pr.number}`)
 
   const commits = workshop.commitMessages(worktree, claim.base)

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import type { PlannedPr } from './types.ts'
+import type { AgentChoice, PlannedPr } from './types.ts'
 
 export interface Claim {
   repo: string
@@ -9,6 +9,8 @@ export interface Claim {
   base: string
   startedAt: string
   prs: PlannedPr[]
+  // Who writes this design's code, saved when the build starts so a restarted build keeps it. Claude when absent.
+  writer?: AgentChoice
 }
 
 export interface FactoryEvent {
@@ -86,7 +88,7 @@ export interface ReviewWave {
 
 // `answered` holds the owner's top-level comments already replied to; threads show that on GitHub themselves.
 export interface ReviewReport {
-  state?: 'merged' | 'closed' | 'fix failed'
+  state?: 'merged' | 'ready to merge' | 'closed' | 'fix failed'
   rounds: (ReviewWave & { head: string; forBots: boolean })[]
   answered: string[]
   problems: string[]

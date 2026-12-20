@@ -10,7 +10,7 @@ One conversation with the owner that ends in one folder the factory can build wi
 ```text
 factory/ready/<NNN>-<kebab-name>/
   Design.md               always
-  screenshots/            always; <screen>--<state>.png
+  screenshots/            <screen>--<state>.png; always, unless the repo's factory/config.json sets "requireScreenshots": false
   ApiContract.md          only if the design calls any endpoint
   ModelChanges.md         only if a stored model changes
   ImplementationPlan.md   written here with the owner, then finished by `factory finalize`
@@ -18,16 +18,16 @@ factory/ready/<NNN>-<kebab-name>/
 
 No application code is written here. The folder is the truth: every decision made in chat is written into it before moving on.
 
-`factory status <repo>` names anything wrong with a folder's shape or plan; run it whenever unsure. If `factory` is not on the PATH, use `node ~/playola/playola-skills/factory/bin/factory.ts`.
+`factory status <repo>` names anything wrong with a folder's shape or plan; run it whenever unsure. If `factory` is not on the PATH, run `bin/factory.ts` from your clone of the factory with Node 24 or newer.
 
 If the folder already exists and only lacks a finished plan, go to step 8.
 
 ## 1. Set up
 
-- **Base branch:** the one the owner names (a feature branch such as `feature/recorded-shows`), else the repo default from `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`. Never `main` in a repo whose default is `develop`.
+- **Base branch:** the one the owner names (a feature branch such as `feature/<name>`), else `baseBranch` in the repo's `factory/config.json`, else the repo default from `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`. The design PR goes into the branch the factory will build from.
 - **Fresh base:** `git fetch`, tree clean, and the branch is the base or freshly cut from it. If not, stop and say so; never reset, merge or switch on your own. Work on `<author>/design-<name>`.
-- **Backend:** models and endpoints live in the playola monorepo. From another repo, read them at `/Users/brian/playola/playola` and record its `develop` SHA in `Design.md`.
-- **Canvas:** the repo's `design/*.pen`, read and changed only through the pencil MCP, never with file tools. `get_app_state` failing means Pen.app is not running: ask the owner to open it. Never skip the screens silently.
+- **Backend:** when the models and endpoints live in another repo, ask the owner where it is checked out (never guess a path), read them there, and record that repo's base-branch SHA in `Design.md`.
+- **Screens:** any tool that produces PNG mockups: a Pencil canvas (`design/*.pen`, read and changed only through the pencil MCP, never with file tools), Figma, an HTML mock rendered to PNG, or screenshots of a running prototype. Use the one the repo's `CLAUDE.md` names, else ask the owner. If the tool needs an app open (pencil's `get_app_state` failing means Pen.app is not running), ask the owner to open it. Never skip the screens silently. A design with no screen is allowed only where the repo's `factory/config.json` sets `"requireScreenshots": false`; say so in `Design.md` and skip step 4 and the export in step 7.
 
 ## 2. Scope one slice
 
@@ -37,19 +37,19 @@ Record in `Design.md`: who uses it, the intent in two sentences, what is out of 
 
 ## 3. Read what exists
 
-Only what this slice touches: `docs/context/` feature docs, the backend's `MODEL.md` and `ENDPOINTS.md` files, the current screens on the canvas, and the code those screens run on. If the slice replaces a working screen, read that screen's page, model, service, route and tests first, so proven behaviour is kept on purpose.
+Only what this slice touches: the target repo's own schema, API docs and conventions, as its `CLAUDE.md` names them, the current screens, and the code those screens run on. If the slice replaces a working screen, read that screen's page, model, service, route and tests first, so proven behaviour is kept on purpose.
 
 ## 4. Screens, one at a time
 
-Ask how many layout directions to explore (3–4 for something substantial, 1–2 for something small). Then draw one screen, wait for the owner's explicit approval, and only then draw the next. New frames go in a labelled zone on the canvas, following `design/DESIGN_STATUS.md` where the repo has one; reuse existing components.
+Ask how many layout directions to explore (3–4 for something substantial, 1–2 for something small). Then draw one screen, wait for the owner's explicit approval, and only then draw the next. New frames go in a labelled zone of the design file, following the repo's design-status doc where it has one; reuse existing components.
 
 Every screen is drawn or described in each state it can be reached in: **a brand-new unsaved item**, loading, empty, error, and locked or forbidden. Lists are drawn at their real size, with the search or scrolling that implies. Copy is functional (no greetings or encouragement), and primary actions outrank secondary ones visually.
 
 ## 5. Contract and models
 
-- **`ApiContract.md`:** every endpoint the design calls, including unchanged ones and the ones existing code already makes on the same path (creating the item, loading it). Each has its method and path, which repo owns it, `unchanged` / `changed` / `new`, and real request and response JSON copied from the backend's docs. Client-side model changes go here too.
+- **`ApiContract.md`:** every endpoint the design calls, including unchanged ones and the ones existing code already makes on the same path (creating the item, loading it). Each has its method and path, which repo owns it, `unchanged` / `changed` / `new`, and real request and response JSON copied from the API docs. Client-side model changes go here too.
 - **`ModelChanges.md`:** every stored field added, changed or removed, with type, nullability, where its value comes from, and the migration or backfill it implies. Default to no new field: anything derivable from existing data is not stored. List the fields you considered and left out, with why.
-- Backend conventions: REST resources, `PUT` never `PATCH`, one source of truth for anything that can change.
+- Conventions: the target repo's own schema, API docs and conventions, as its `CLAUDE.md` names them, and one source of truth for anything that can change.
 
 ## 6. Audit before planning
 
@@ -61,6 +61,7 @@ Check every screen against the code, and write down what you checked:
 4. **One source of truth** for every changeable value; nothing copied.
 5. **Fewest fields**, and what will hurt when the model is extended.
 6. **Copy and density** at the sizes from step 2.
+7. **Model output:** wherever an AI model writes text that the code then fills in, changes or checks, write a rule into `## Decisions` for each value the code fills in. Say what the code does when the model leaves the value out, when the model puts it where the design forbids, and when the value is empty but the words around its place still refer to it. The factory builds what the design says, and its own review checks the code against the design, so a case the design leaves out ships.
 
 Fix what the code or the conventions already answer. Everything else is the owner's: ask one at a time with option A, option B, your recommendation and the cost of being wrong — never "what do you think?". A choice is the owner's whenever it changes what a user can see, delete, recover or publish, implies a migration, or changes which repos are involved.
 
@@ -68,9 +69,9 @@ Write each answer into `Design.md` under `## Decisions`, and correct the screens
 
 ## 7. Write `Design.md` and export
 
-`Design.md` holds, in order: title `# <NNN> — <Name>`, the step 2 record, `## Screens` (one `###` per screen and state, with its image link `![…](screenshots/<screen>--<state>.png)`, its address, and how it is reached and left), `## Decisions`, and `## Done when`: a `- [ ]` checklist where each line is one outcome a user could check on a device.
+`Design.md` holds, in order: title `# <NNN> - <Name>`, the step 2 record, `## Screens` (one `###` per screen and state, with its image link `![…](screenshots/<screen>--<state>.png)`, its address, and how it is reached and left), `## Decisions`, and `## Done when`: a `- [ ]` checklist where each line is one outcome a user could check on a device.
 
-Export every approved frame as PNG into `screenshots/` (pencil `Export`, absolute path, then rename each file to `<screen>--<state>.png`). Every file there must be linked from `Design.md`.
+Export every approved screen as PNG into `screenshots/` (with pencil, `Export` to an absolute path), then rename each file to `<screen>--<state>.png`. Every file there must be linked from `Design.md`.
 
 ## 8. Implementation plan
 
@@ -81,7 +82,7 @@ Cut the work into PRs built in order. Each leaves the app building with tests pa
 The factory reads the PRs back out of this file, so keep the layout exactly:
 
 ```markdown
-# <NNN>-<name> — Implementation plan
+# <NNN>-<name> - Implementation plan
 
 The design files beside this plan are the truth; this plan only says how to build them.
 
@@ -89,10 +90,10 @@ The design files beside this plan are the truth; this plan only says how to buil
 
 | PR | Title | Depends on | Hard |
 |---|---|---|---|
-| 1 | feature: <plain English> | — | no |
+| 1 | feature: <plain English> | - | no |
 | 2 | feature: <plain English> | 1 | yes |
 
-## PR 1 — feature: <plain English>
+## PR 1 - feature: <plain English>
 
 <two or three sentences: what a user can do once this is merged>
 
@@ -113,7 +114,7 @@ The design files beside this plan are the truth; this plan only says how to buil
 - 3. <the checklist line; the number is its position in `## Done when`>
 ```
 
-Titles start with `feature:`, `bugfix:` or `chore:` and use no code names. Every screenshot and every "Done when" item belongs to exactly one PR; an empty list is `- none`. `Hard` is `yes` only for a subtle correctness or concurrency problem.
+Titles start with `feature:`, `bugfix:` or `chore:` and use no code names. A PR heading may separate its number from its title with ` - `, `: ` or an em dash; `factory finalize` rewrites the whole file in its own layout, which uses ` - `. Every screenshot and every "Done when" item belongs to exactly one PR; an empty list is `- none`. `Hard` is `yes` only for a subtle correctness or concurrency problem.
 
 ## 9. Finalize
 
@@ -134,7 +135,7 @@ Any later edit to the design or the plan undoes the finish; run finalize again. 
 
 ## 10. Ship
 
-When the owner approves the folder: commit it with the canvas file and open one PR to the base branch, titled `design: <plain English>`, through the normal PR flow. The factory builds from the folder once that PR is merged.
+When the owner approves the folder: commit it, with the design tool's source file if the repo keeps one, and open one PR to the base branch, titled `design: <plain English>`, through the normal PR flow. The factory builds from the folder once that PR is merged.
 
 ## Rules
 

@@ -39,7 +39,7 @@ const LISTS = ['**Changes**', '**Tests**', '**Screenshots it must match**', '**"
 export function renderPlan(plan: PlanContent, design: Design): string {
   const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n') || '- none'
   const table = plan.prs
-    .map((pr) => `| ${pr.number} | ${pr.title} | ${pr.dependsOn.join(', ') || '—'} | ${pr.hard ? 'yes' : 'no'} |`)
+    .map((pr) => `| ${pr.number} | ${pr.title} | ${pr.dependsOn.join(', ') || 'none'} | ${pr.hard ? 'yes' : 'no'} |`)
     .join('\n')
   const sections = plan.prs.map((pr) => {
     const lists = [
@@ -48,9 +48,9 @@ export function renderPlan(plan: PlanContent, design: Design): string {
       pr.screenshots.map((name) => `\`screenshots/${name}\``),
       pr.doneWhen.map((n) => `${n}. ${design.doneWhen[n - 1]}`),
     ]
-    return [`## PR ${pr.number} — ${pr.title}`, pr.goal, ...LISTS.map((title, index) => `${title}\n\n${list(lists[index])}`)].join('\n\n')
+    return [`## PR ${pr.number} - ${pr.title}`, pr.goal, ...LISTS.map((title, index) => `${title}\n\n${list(lists[index])}`)].join('\n\n')
   })
-  return [`# ${design.name} — Implementation plan`, INTRO, plan.summary, `${TABLE_HEAD}\n${table}`, ...sections].join('\n\n') + '\n'
+  return [`# ${design.name} - Implementation plan`, INTRO, plan.summary, `${TABLE_HEAD}\n${table}`, ...sections].join('\n\n') + '\n'
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
@@ -73,7 +73,9 @@ function unreadable(why: string): never {
 }
 
 export function parsePlan(text: string): PlanContent {
-  const [head, ...sections] = text.split(/^## PR (?=\d+ — )/m)
+  // A PR heading's number and title are split by an em dash, a spaced hyphen or a colon, so a plan can be typed
+  // where an em dash cannot.
+  const [head, ...sections] = text.split(/^## PR (?=\d+(?: \u2014 | - |: ))/m)
   const tableAt = head.lastIndexOf(TABLE_HEAD)
   if (!head.startsWith('# ') || tableAt < 0) {
     unreadable(`it must start with a "# " title, and have this table before the first PR section:\n${TABLE_HEAD}`)
@@ -84,7 +86,7 @@ export function parsePlan(text: string): PlanContent {
     if (row) rows.set(Number(row[1]), { dependsOn: /\d/.test(row[2]) ? row[2].split(',').map(Number) : [], hard: row[3] === 'yes' })
   }
   const prs = sections.map((section) => {
-    const heading = /^(\d+) — (.*)\n/.exec(section) ?? unreadable('a PR heading is malformed.')
+    const heading = /^(\d+)(?: \u2014 | - |: )(.*)\n/.exec(section) ?? unreadable('a PR heading is malformed.')
     const number = Number(heading[1])
     const row = rows.get(number) ?? unreadable(`PR ${number} is not in the PR table.`)
     let rest = section.slice(heading[0].length - 1)

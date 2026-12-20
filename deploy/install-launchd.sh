@@ -2,6 +2,8 @@
 # Renders the two launchd plists with this machine's paths and loads them. Safe to run again: it boots out an
 # existing copy of each label before loading. Writes nothing outside ~/Library/LaunchAgents and $FACTORY_HOME.
 set -euo pipefail
+# Bash 5.2 and later read & in a ${var//pattern/replacement} replacement as the matched text; keep it literal.
+shopt -u patsub_replacement 2>/dev/null || true
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"

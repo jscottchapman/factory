@@ -14,9 +14,11 @@ const SITUATION = {
   open: 'the pull request is open and waiting on what is below.',
   conflicts: 'the latest `{base}` was merged into this branch and left conflicts. Resolve them first, keeping both sides\' intent, and commit the merge.',
   merged: 'the owner approved this pull request and it has already been merged, so nothing more can be pushed. Answer each item and change no file.',
+  approved: 'the owner approved this pull request and will merge it, so nothing more should be pushed. Answer each item and change no file.',
 }
 
-// Stays with one open PR until it is merged or closed: fixes or answers what reviewers say, and merges once the owner approves.
+// Stays with one open PR until it is merged or closed: fixes or answers what reviewers say, and merges once the owner
+// approves. A repo with autoMerge off leaves the merge to a person: the PR is then "ready to merge" and the build stops.
 export async function watchPr(pr: PlannedPr, claim: Claim, report: PrReport, world: World, workshop: Workshop): Promise<PrReport> {
   const { worktree, branch } = report
   if (!report.pullRequest) throw new Error(`PR ${pr.number} has not been opened`)
@@ -66,12 +68,14 @@ export async function watchPr(pr: PlannedPr, claim: Claim, report: PrReport, wor
     }
     const unanswered = github.items.filter((item) => !review.answered.includes(item.id))
     if (github.approved && github.checks === 'passed' && !github.conflicts) {
-      workshop.merge(number, github.head)
+      const { autoMerge } = workshop.settings
+      if (autoMerge) workshop.merge(number, github.head)
       const questions = unanswered.filter((item) => item.fromOwner)
       if (questions.length > 0) {
-        for (const { item, reply } of await ask(questions, [], 'merged', github.head)) if (reply) workshop.reply(number, item, reply.reply, false)
+        for (const { item, reply } of await ask(questions, [], autoMerge ? 'merged' : 'approved', github.head)) if (reply) workshop.reply(number, item, reply.reply, false)
+        review = { ...review, answered: [...review.answered, ...questions.filter((item) => item.kind === 'comment').map((item) => item.id)] }
       }
-      return end('merged')
+      return end(autoMerge ? 'merged' : 'ready to merge')
     }
     const conflicts = github.conflicts && workshop.mergeBase(worktree, claim.base) === 'conflicts'
     if (github.conflicts && !conflicts) {

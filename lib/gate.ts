@@ -34,7 +34,7 @@ export async function runGate(pr: PlannedPr, claim: Claim, report: PrReport, wor
     pr_title: pr.title,
     base: claim.base,
     branch: report.branch,
-    no_delegation: NO_DELEGATION.codex,
+    no_delegation: NO_DELEGATION[workshop.reviewerVendor],
   }
   const rounds: GateRound[] = []
   const end = (state: GateReport['state'], problems: string[] = []): GateReport => {
@@ -48,7 +48,7 @@ export async function runGate(pr: PlannedPr, claim: Claim, report: PrReport, wor
     ensureDiskSpace(world, claim.design)
     const step = `gate-pr-${pr.number}-round-${round}`
     const [broken, excess] = await Promise.all([
-      twice(() => workshop.breakIt(worktree, renderPrompt('gate-break', values), `${step}-break-it`)),
+      twice(() => workshop.breakIt(worktree, renderPrompt('gate-break', values, { evidence: workshop.settings.evidence }), `${step}-break-it`)),
       auditExcess ? twice(() => workshop.auditExcess(worktree, renderPrompt('gate-excess', values), `${step}-excess`)) : { findings: [] },
     ])
     if ('error' in broken) return end('did not run', [`The break-it pass failed twice in round ${round}: ${broken.error}`])

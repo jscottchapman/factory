@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { readDesign } from '../lib/design.ts'
-import { finalizePlan } from '../lib/finalize.ts'
+import { finalizePlan, parseBlocking } from '../lib/finalize.ts'
 import { checkPlan, parsePlan } from '../lib/plan.ts'
 import { designStatuses } from '../lib/readiness.ts'
 import type { Finding } from '../lib/types.ts'
@@ -49,12 +49,17 @@ function repoWithPlan(planText: string | null) {
   fs.writeFileSync(path.join(dir, 'Design.md'), '![a](screenshots/a--default.png)\n\n## Done when\n\n- [ ] first outcome\n')
   if (planText !== null) fs.writeFileSync(path.join(dir, 'ImplementationPlan.md'), planText)
   let reviews = 0
-  const finalize = (findings: Finding[] = [], duringReview = () => {}) =>
-    finalizePlan(repo, readDesign(repo, '001'), async () => {
-      reviews++
-      duringReview()
-      return { findings }
-    })
+  const finalize = (findings: Finding[] = [], duringReview: (() => void) | undefined = undefined, blocking?: string[]) =>
+    finalizePlan(
+      repo,
+      readDesign(repo, '001'),
+      async () => {
+        reviews++
+        duringReview?.()
+        return { findings }
+      },
+      blocking,
+    )
   return { repo, dir, finalize, reviews: () => reviews, buildable: () => designStatuses(repo)[0].buildable }
 }
 const finding = (severity: Finding['severity']): Finding => ({ severity, where: 'PR 1', problem: 'p', fix: 'f' })
@@ -64,6 +69,76 @@ test('a hand-written plan in the agreed layout reads as its PRs', () => {
     summary: 'One PR does it all.',
     prs: [{ number: 1, title: 'feature: do the thing', goal: 'A user can do the thing.', changes: ['Add the thing to `Thing.swift`.'], tests: ['The thing works.'], dependsOn: [], screenshots: ['a--default.png'], doneWhen: [1], hard: false }],
   })
+})
+
+// The layout the design-feature skill shows, typed with no em dash anywhere.
+const HYPHENATED = `# 001-example - Implementation plan
+
+The design files beside this plan are the truth; this plan only says how to build them.
+
+Two PRs.
+
+| PR | Title | Depends on | Hard |
+|---|---|---|---|
+| 1 | feature: add the thing | - | no |
+| 2 | chore: tidy - and test - the thing | 1 | yes |
+
+## PR 1 - feature: add the thing
+
+A user can do the thing.
+
+**Changes**
+
+- Add it.
+
+**Tests**
+
+- It works.
+
+**Screenshots it must match**
+
+- \`screenshots/a--default.png\`
+
+**"Done when" items it delivers**
+
+- 1. first outcome
+
+## PR 2 - chore: tidy - and test - the thing
+
+The thing is tidy.
+
+**Changes**
+
+- Tidy it.
+
+**Tests**
+
+- It is tidy.
+
+**Screenshots it must match**
+
+- none
+
+**"Done when" items it delivers**
+
+- none
+`
+
+for (const [name, separator] of [['an em dash', ' \u2014 '], ['a spaced hyphen', ' - '], ['a colon', ': ']]) {
+  test(`a PR heading may split its number from its title with ${name}`, () => {
+    const plan = HAND_WRITTEN.replace('## PR 1 \u2014 ', `## PR 1${separator}`)
+    assert.deepEqual(parsePlan(plan), parsePlan(HAND_WRITTEN))
+    assert.equal(parsePlan(plan).prs[0].title, 'feature: do the thing')
+  })
+}
+
+test('a plan typed in the hyphenated layout the skill shows reads as its PRs', () => {
+  const plan = parsePlan(HYPHENATED)
+  assert.deepEqual(plan.prs.map((pr) => [pr.number, pr.title, pr.dependsOn, pr.hard, pr.screenshots, pr.doneWhen]), [
+    [1, 'feature: add the thing', [], false, ['a--default.png'], [1]],
+    [2, 'chore: tidy - and test - the thing', [1], true, [], []],
+  ])
+  assert.equal(plan.summary, 'Two PRs.')
 })
 
 test('checkPlan reports unassigned, doubled and unknown items', () => {
@@ -79,6 +154,21 @@ test('a plan that passes review is finished and the design becomes buildable', a
   const { finalize, buildable } = repoWithPlan(HAND_WRITTEN)
   assert.deepEqual(await finalize([finding('P3')]), { state: 'finished', remainingFindings: [finding('P3')] })
   assert.equal(buildable(), true)
+})
+
+test('a plan typed with no em dash anywhere is finished, and the design becomes buildable', async () => {
+  const { finalize, buildable } = repoWithPlan(HAND_WRITTEN.replaceAll(' \u2014 ', ' - '))
+  assert.equal((await finalize()).state, 'finished')
+  assert.equal(buildable(), true)
+})
+
+test('a finished plan is written back with no em dash, so it can be edited where em dashes are blocked', async () => {
+  const { dir, finalize } = repoWithPlan(HAND_WRITTEN)
+  assert.equal((await finalize()).state, 'finished')
+  const written = fs.readFileSync(path.join(dir, 'ImplementationPlan.md'), 'utf8')
+  assert.equal(written.includes('\u2014'), false)
+  assert.match(written, /^## PR 1 - feature: do the thing$/m)
+  assert.match(written, /^\| 1 \| feature: do the thing \| none \| no \|$/m)
 })
 
 test('a blocking finding leaves the design not buildable', async () => {
@@ -127,4 +217,24 @@ test('finalizing again after a finished plan was edited reviews the edited plan'
   await finalize()
   assert.equal(reviews(), 2)
   assert.equal(buildable(), true)
+})
+
+test('finalize --block P1 finishes a plan whose only findings are P2', async () => {
+  const { finalize, buildable } = repoWithPlan(HAND_WRITTEN)
+  const report = await finalize([finding('P2')], undefined, ['P1'])
+  assert.equal(report.state, 'finished')
+  assert.equal(buildable(), true)
+})
+
+test('finalize --block P1 still stops on a P1', async () => {
+  const { finalize, buildable } = repoWithPlan(HAND_WRITTEN)
+  assert.equal((await finalize([finding('P1')], undefined, ['P1'])).state, 'review found problems')
+  assert.equal(buildable(), false)
+})
+
+test('--block accepts P1 and P1,P2 and refuses anything that drops P1', () => {
+  assert.deepEqual(parseBlocking(undefined), ['P1', 'P2'])
+  assert.deepEqual(parseBlocking('p1'), ['P1'])
+  assert.deepEqual(parseBlocking('P1, P2'), ['P1', 'P2'])
+  for (const bad of ['P2', 'P3', 'P0,P1', '', 'P1,P3']) assert.throws(() => parseBlocking(bad), /--block must be P1 or P1,P2/)
 })
