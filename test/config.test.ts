@@ -43,6 +43,7 @@ test('every field of a full config is read, with the agent MCP file found from t
     requireScreenshots: false,
     evidence: false,
     ignoreChecks: ['Vercel'],
+    writer: 'codex',
     agentMcpConfig: 'factory/agents-mcp.json',
   }))
   fs.writeFileSync(path.join(repo, 'factory', 'agents-mcp.json'), '{"mcpServers":{}}')
@@ -56,6 +57,7 @@ test('every field of a full config is read, with the agent MCP file found from t
     requireScreenshots: false,
     evidence: false,
     ignoreChecks: ['Vercel'],
+    writer: 'codex',
     agentMcpConfig: path.join(repo, 'factory', 'agents-mcp.json'),
   })
 })
@@ -91,4 +93,8 @@ test('the owner and the bot must be two accounts, since GitHub never lets a PR a
 
 test('an agent MCP file that does not exist is refused', () => {
   assert.throws(() => readRepoSettings(repoWithConfig('{"agentMcpConfig": "missing.json"}')), /agentMcpConfig names a file that does not exist/)
+})
+
+test('a writer other than claude or codex is refused', () => {
+  assert.throws(() => readRepoSettings(repoWithConfig('{ "writer": "gemini" }')), /writer must be "claude" or "codex"/)
 })

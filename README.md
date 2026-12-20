@@ -31,8 +31,8 @@ factory abandon <repo-path>    # give up the design in progress
 
 Run `factory` with no arguments for the full usage. Tests: `npm test`.
 
-Claude writes the code and Codex reviews it, unless `factory build` is given `--writer codex`: then Codex writes
-and Claude reviews. `--model` names the writer's model; the defaults are `opus` for Claude and `gpt-6.3-astra`
+Claude writes the code and Codex reviews it, unless the repo's `factory/config.json` sets `"writer": "codex"` or
+`factory build` is given `--writer codex`: then Codex writes and Claude reviews. `--model` names the writer's model; the defaults are `opus` for Claude and `gpt-6.3-astra`
 for Codex. A design keeps the writer it was started with when its build runs again, so give `--writer` when the
 design starts. Codex agents run with `--ignore-user-config` and ChatGPT apps turned off, so, like Claude agents,
 they never reach the MCP servers in your own config.
@@ -52,6 +52,7 @@ no file gets the values the factory had built in for Playola.
 | `autoMerge` | `true` | With `false`, the factory never merges. It answers the owner's open questions on an approved PR with passing checks, reports it ready to merge, and `factory build` exits 2. Merge the PR yourself, then run `factory build` again. |
 | `requireScreenshots` | `true` | With `false`, a design with no screenshots is valid. |
 | `evidence` | `true` | With `false`, the prompts do not ask for a staging video or review the cases under `qa/ux/`. |
+| `writer` | `claude` | Who writes the code: `claude` or `codex`. The other one reviews it. `factory build --writer` overrides it for a design it starts. |
 | `agentMcpConfig` | none | An MCP config file for the `claude -p` agents, as a path from the repo root or from `~/`. Every agent runs with `--strict-mcp-config`, so with no file it reaches no MCP server. |
 
 An unknown field stops the build, so a misspelt `autoMerge` cannot leave merging on.
