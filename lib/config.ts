@@ -29,8 +29,9 @@ export interface RepoSettings {
   // Vercel refuses to deploy a commit whose author is not on the Vercel team, so its check stays red on every
   // factory PR until the bot joins that team.
   ignoreChecks: string[]
-  // Who writes the code when `factory build` is not given --writer. The other vendor reviews it.
-  writer: Vendor
+  // Who writes the code when `factory build` is not given --writer. The other vendor reviews it. null: this
+  // machine's FACTORY_WRITER, else claude.
+  writer: Vendor | null
   // The MCP servers a `claude -p` agent may use. None by default, so an unattended agent never reaches the
   // servers in the owner's own Claude config.
   agentMcpConfig: string
@@ -48,7 +49,7 @@ export const DEFAULT_SETTINGS: RepoSettings = {
   requireScreenshots: true,
   evidence: true,
   ignoreChecks: [],
-  writer: 'claude',
+  writer: null,
   agentMcpConfig: NO_MCP_SERVERS,
 }
 

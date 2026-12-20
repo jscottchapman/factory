@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { chooseWriter, DEFAULT_MODEL, NO_DELEGATION, OTHER_VENDOR, runAgent } from '../lib/agents.ts'
+import { chooseWriter, DEFAULT_MODEL, machineWriter, NO_DELEGATION, OTHER_VENDOR, runAgent } from '../lib/agents.ts'
 import { readRepoSettings } from '../lib/config.ts'
 import { readDesign } from '../lib/design.ts'
 import { finalizePlan, parseBlocking } from '../lib/finalize.ts'
@@ -31,7 +31,8 @@ const USAGE = `Usage:
                                   the owner approves (or stop, ready to merge, when the repo turns autoMerge off), and go on to the next PR and then
                                   the next design (the last PR moves its design to factory/done; --one-design stops once the current design is finished);
                                   --base is the branch its PRs go into (default: baseBranch in the repo's factory/config.json, else develop);
-                                  --writer is who writes the code (default: writer in the repo's factory/config.json, else claude; the
+                                  --writer is who writes the code (default: writer in the repo's factory/config.json, else
+                                  $FACTORY_WRITER, else claude; the
                                   other vendor reviews it), and --model its model
                                   (default opus for claude, gpt-6.3-astra for codex); a design keeps the writer it was started with
   factory abandon <repo-path>     give up the design in progress so the next build can start
@@ -125,8 +126,9 @@ async function main() {
     process.on('exit', () => fs.rmSync(lock, { force: true }))
     for (;;) {
       const view = baseView(repo, buildDir, base)
-      // --writer wins, then the writer a design in progress was started with, then the repo's own setting.
-      const repoWriter = chooseWriter(readRepoSettings(view).writer, undefined)
+      // --writer wins, then the writer a design in progress was started with, then the repo's own setting, then
+      // this machine's FACTORY_WRITER.
+      const repoWriter = chooseWriter(readRepoSettings(view).writer ?? machineWriter(), undefined)
       const report = startOrResume(view, world, base, chooseWriter(values.writer ?? repoWriter.vendor, values.model))
       if (report.state !== 'started' && report.state !== 'already in progress') {
         console.log(JSON.stringify(report, null, 2))
