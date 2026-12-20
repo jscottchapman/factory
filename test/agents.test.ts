@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { chooseWriter, CODEX_ISOLATION, NO_MCP_SERVERS, runAgent } from '../lib/agents.ts'
+import { chooseWriter, CODEX_ISOLATION, machineWriter, NO_MCP_SERVERS, runAgent } from '../lib/agents.ts'
 import { DEFAULT_SETTINGS } from '../lib/config.ts'
 import { realWorkshop } from '../lib/workshop.ts'
 
@@ -136,4 +136,11 @@ test('the writer comes from --writer and --model, else from the build in progres
   assert.deepEqual(chooseWriter('claude', undefined, saved), { vendor: 'claude', model: 'opus' })
   assert.deepEqual(chooseWriter('codex', 'gpt-6.3-astra', saved), { vendor: 'codex', model: 'gpt-6.3-astra' })
   assert.throws(() => chooseWriter('gemini', undefined), /--writer must be claude or codex/)
+})
+
+test("a repo that does not choose a writer gets this machine's FACTORY_WRITER, else claude", () => {
+  assert.equal(machineWriter({}), 'claude')
+  assert.equal(machineWriter({ FACTORY_WRITER: 'codex' }), 'codex')
+  assert.equal(machineWriter({ FACTORY_WRITER: ' ' }), 'claude')
+  assert.throws(() => machineWriter({ FACTORY_WRITER: 'gemini' }), /FACTORY_WRITER must be claude or codex/)
 })

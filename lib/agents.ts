@@ -12,6 +12,14 @@ export const DEFAULT_MODEL: Record<Vendor, string> = { claude: 'opus', codex: 'g
 // Who writes a design's code when `factory build` is not told otherwise. The other vendor reviews it.
 export const DEFAULT_WRITER: AgentChoice = { vendor: 'claude', model: DEFAULT_MODEL.claude }
 
+// This machine's default writer for a repo that does not choose one: FACTORY_WRITER, else claude.
+export function machineWriter(env: NodeJS.ProcessEnv = process.env): Vendor {
+  const value = env.FACTORY_WRITER?.trim()
+  if (!value) return DEFAULT_WRITER.vendor
+  if (value === 'claude' || value === 'codex') return value
+  throw new Error(`FACTORY_WRITER must be claude or codex, not ${JSON.stringify(value)}`)
+}
+
 // The writer for a build: --writer and --model when given, else what the design's build saved when it started,
 // else Claude. A --writer naming another vendor than the saved one takes that vendor's default model.
 export function chooseWriter(vendor: string | undefined, model: string | undefined, saved?: AgentChoice): AgentChoice {
